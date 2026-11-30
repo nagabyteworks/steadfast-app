@@ -8,7 +8,7 @@
     </span>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { nextTick, ref } from 'vue'
 
 const props = defineProps({
@@ -23,7 +23,7 @@ const draft = ref('')
 const input = ref(null)
 
 const startEdit = async () => {
-    draft.value = props.value ?? ''
+    draft.value = props.value == null ? '' : String(props.value)
     editing.value = true
     await nextTick()
     input.value?.focus()

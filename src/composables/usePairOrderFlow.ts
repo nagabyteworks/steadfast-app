@@ -1,4 +1,18 @@
-export const createPairOrderFlow = ({ legs, prepareLeg, openDialog, setBusy, onCanceled }) => {
+interface PairOrderFlowOptions {
+  legs: string[];
+  prepareLeg: (transactionType: string, optionType: string) => void;
+  openDialog: () => void;
+  setBusy: (busy: boolean) => void;
+  onCanceled?: (completedLegs: number) => void;
+}
+
+export const createPairOrderFlow = ({
+  legs,
+  prepareLeg,
+  openDialog,
+  setBusy,
+  onCanceled
+}: PairOrderFlowOptions) => {
   let sequence = null
 
   const openCurrentLeg = (current) => {

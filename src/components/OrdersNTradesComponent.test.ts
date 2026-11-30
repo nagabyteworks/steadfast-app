@@ -4,9 +4,6 @@ import { mount } from '@vue/test-utils'
 import { expect, it, vi } from 'vitest'
 import OrdersNTradesComponent from './OrdersNTradesComponent.vue'
 
-vi.hoisted(() => {
-  vi.stubGlobal('localStorage', jsdom.window.localStorage)
-})
 
 it('colors BUY green and SELL red in desktop and mobile Side cells', () => {
   const wrapper = mount(OrdersNTradesComponent, {

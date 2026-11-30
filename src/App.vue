@@ -7,7 +7,7 @@
   </main>
 </template>
 
-<script>
+<script lang="ts">
 import { useRoute } from 'vue-router';
 import { computed } from 'vue';
 import { productionAccountError } from '@/stores/globalStore';

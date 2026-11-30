@@ -287,7 +287,7 @@ export const updateMasterSymbolPrice = (quoteData) => {
     }
 
     if (priceMap[selectedMasterSymbol.value]) {
-      const newPrice = parseFloat(quoteData.lp)
+      const newPrice = parseFloat(String(quoteData.lp))
       if (!isNaN(newPrice)) {
         priceMap[selectedMasterSymbol.value].value = newPrice
         const percentChange = readPercentChange(quoteData)

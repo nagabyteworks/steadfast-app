@@ -60,7 +60,7 @@
   </section>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { ref } from 'vue'
 import { FontAwesomeIcon } from '@/font-awesome'
 import { useRouter } from 'vue-router'

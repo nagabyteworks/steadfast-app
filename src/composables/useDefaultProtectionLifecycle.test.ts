@@ -2,9 +2,6 @@ import { nextTick } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import axios from 'axios'
 
-vi.hoisted(() => {
-  vi.stubGlobal('localStorage', jsdom.window.localStorage)
-})
 vi.mock('@/config/profile', () => ({ usesServerManagedAccount: true }))
 vi.mock('@/api/riskRules', () => ({
   fetchRiskRules: vi.fn(),
@@ -16,8 +13,16 @@ vi.mock('@/api/riskRules', () => ({
     const relevant = flatTradeBook.value.filter((item) => item.tsym === tsym && item.prd === position.prd && item.exch === position.exch)
     const total = (side) => relevant.filter((item) => item.trantype === side).reduce((sum, item) => sum + Number(item.flqty), 0)
     const opening = reconstructOpeningFill({
-      ...position, daybuyqty: String(total('B')), daysellqty: String(total('S')), cfbuyqty: '0', cfsellqty: '0'
+      ...position,
+      exch: position.exch ?? 'NFO',
+      prd: position.prd ?? 'M',
+      netqty: position.netqty ?? 0,
+      daybuyqty: String(total('B')),
+      daysellqty: String(total('S')),
+      cfbuyqty: '0',
+      cfsellqty: '0'
     }, flatTradeBook.value, '2026-11-26')
+    if (opening.status !== 'open') throw new Error('Expected an open position fill')
     const existing = riskRules.value[tsym]
     if (existing?.status === 'armed' && existing.entry === opening.openingPrice) return existing
     const sign = opening.side === 'long' ? 1 : -1

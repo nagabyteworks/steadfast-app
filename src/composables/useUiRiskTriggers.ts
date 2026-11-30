@@ -11,11 +11,17 @@ import {
 import { patchRiskRule, triggerUiRiskRule } from '@/api/riskRules'
 import { logRequestError } from '@/api/requestError'
 import { syncRiskMirrors, syncRiskRules } from './useRiskManagement'
+import type { RiskRule } from '@/types/domain'
 
-const inFlight = new Set()
+interface RiskEvaluation {
+  reason?: string;
+  patch?: Partial<Pick<RiskRule, 'slPrice' | 'targetPrice'>>;
+}
+
+const inFlight = new Set<string>()
 const round = (price) => Number(price.toFixed(2))
 
-export const evaluateUiRiskRule = (rule, ltp) => {
+export const evaluateUiRiskRule = (rule: RiskRule, ltp: number): RiskEvaluation => {
   if (!Number.isFinite(ltp) || ltp <= 0) return {}
 
   const sign = rule.side === 'long' ? 1 : -1
@@ -24,7 +30,7 @@ export const evaluateUiRiskRule = (rule, ltp) => {
     return { reason: 'Stop-loss' }
   }
 
-  const patch = {}
+  const patch: RiskEvaluation['patch'] = {}
   let target = rule.targetPrice
   if (rule.mode === 'trailing_sl' && stop !== null && stop !== undefined) {
     const candidate = round(ltp - sign * rule.slPoints)
@@ -64,7 +70,8 @@ export const checkUiRiskTriggers = async () => {
   if (!useUiTriggers.value) return
 
   const positions = [...flatTradePositionBook.value, ...shoonyaPositionBook.value]
-  for (const [tsym, rule] of Object.entries(riskRules.value)) {
+  for (const tsym of Object.keys(riskRules.value)) {
+    const rule = riskRules.value[tsym]
     if (rule.monitor !== 'ui' || rule.status !== 'armed' || inFlight.has(tsym)) continue
     const position = positions.find((item) => item.tsym === tsym)
     const quantity = Number(position?.netqty ?? position?.netQty)

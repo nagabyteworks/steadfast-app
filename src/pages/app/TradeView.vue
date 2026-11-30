@@ -188,15 +188,15 @@
                 <span>
                   <span>LTP: </span>
                   <span class="ms-md-2 fw-bold" :class="{
-                    'text-success': parseFloat(latestCallLTP) > parseFloat(callOpenPrice),
-                    'text-danger': parseFloat(latestCallLTP) < parseFloat(callOpenPrice)
+                    'text-success': parseFloat(String(latestCallLTP)) > parseFloat(callOpenPrice),
+                    'text-danger': parseFloat(String(latestCallLTP)) < parseFloat(callOpenPrice)
                   }">{{ formatPrice(latestCallLTP) }}
                   </span>
                   <small v-if="callPercentChange !== null" class="d-block d-md-inline ms-md-1" :class="callPercentChange >= 0 ? 'text-success' : 'text-danger'">({{ formatPercent(callPercentChange) }})</small>
                 </span>
 
                 <span class="ms-md-2 fw-bold text-secondary">
-                  ₹{{ formatPrice(parseFloat(latestCallLTP) * selectedQuantity) }}
+                  ₹{{ formatPrice(parseFloat(String(latestCallLTP)) * selectedQuantity) }}
                 </span>
               </div>
             </div>
@@ -297,13 +297,13 @@
               </div>
               <div class="col-12 mt-2 d-flex flex-column-reverse flex-md-row align-items-start align-items-md-center justify-content-between">
                 <span class="ms-md-2 fw-bold text-secondary">
-                  ₹{{ formatPrice(parseFloat(latestPutLTP) * selectedQuantity) }}
+                  ₹{{ formatPrice(parseFloat(String(latestPutLTP)) * selectedQuantity) }}
                 </span>
                 <span>
                   <span>LTP: </span>
                   <span class="ms-md-2 fw-bold" :class="{
-                    'text-success': parseFloat(latestPutLTP) > parseFloat(putOpenPrice),
-                    'text-danger': parseFloat(latestPutLTP) < parseFloat(putOpenPrice)
+                    'text-success': parseFloat(String(latestPutLTP)) > parseFloat(putOpenPrice),
+                    'text-danger': parseFloat(String(latestPutLTP)) < parseFloat(putOpenPrice)
                   }">{{ formatPrice(latestPutLTP) }}
                   </span>
                   <small v-if="putPercentChange !== null" class="d-block d-md-inline ms-md-1" :class="putPercentChange >= 0 ? 'text-success' : 'text-danger'">({{ formatPercent(putPercentChange) }})</small>
@@ -631,7 +631,7 @@
 
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { Modal } from 'bootstrap';
 import { usesServerManagedAccount } from '@/config/profile';
 import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue';
@@ -648,6 +648,7 @@ import PnlComponent from '@/components/PnlComponent.vue';
 // Global State
 import {
   selectedCallStrike, selectedPutStrike, selectedMasterSymbol, shoonyaPositionBook, flatTradePositionBook, selectedBroker, selectedBrokerName, selectedExchange, selectedProductType,
+  toastMessage, showToast,
   accountRefreshing, accountRefreshedAt, accountRefreshHandler, selectedQuantity, enableStoploss, enableTarget, stoplossValue, targetValue, enableTrailingStoploss, enableTargetTrail, targetTrailValue, useUiTriggers, selectedOrderType, limitPrice, selectedFlattradePositionsSet, selectedShoonyaPositionsSet, enableHotKeys, exchangeSymbols, selectedExpiry, selectedStrike, callStrikes, putStrikes, allSymbolsData,
   currentTime,
   showLTPRangeBar,
@@ -723,7 +724,7 @@ import {
 import { connectWebSocket, disconnectWebSocket } from '@/composables/useWebSocket'
 
 // App Settings Composables
-import { setDefaultExpiry, riskReached, targetReached } from '@/composables/useAppSettings'
+import { setDefaultExpiry, riskReached, targetReached, toggleLTPRangeBar } from '@/composables/useAppSettings'
 
 import {
   // Methods

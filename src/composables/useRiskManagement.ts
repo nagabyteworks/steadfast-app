@@ -27,11 +27,11 @@ import { logRequestError } from '@/api/requestError'
 // The API owns all protection rules and broker exits. Prices may be monitored by its
 // WebSocket service or by the active browser tab; this module edits rules and mirrors them.
 
-const pendingDefaultProtection = new Set()
-const armingDefaultProtection = new Set()
-const announcedOutcomes = new Set()
+const pendingDefaultProtection = new Set<string>()
+const armingDefaultProtection = new Set<string>()
+const announcedOutcomes = new Set<string>()
 const OUTCOME_WINDOW_MS = 5 * 60 * 1000
-let saveQueue = Promise.resolve()
+let saveQueue: Promise<boolean | void> = Promise.resolve()
 let pendingSaves = 0
 let monitorPreferenceApplied = false
 
@@ -47,7 +47,7 @@ const armedRule = (tsym) => {
 }
 export const currentMonitor = () => useUiTriggers.value ? 'ui' : 'server'
 export const getPositionRiskStatus = ({
-  tsym, recovery, scheduler, riskSyncAvailable: syncAvailable, now = Date.now()
+  tsym, recovery = null, scheduler, riskSyncAvailable: syncAvailable, now = Date.now()
 }) => {
   const lastSuccessfulAt = Number(scheduler?.lastSuccessfulAt)
   const statusFresh = scheduler?.currentStatus === 'success' &&
@@ -62,9 +62,9 @@ const round = (value) => Number(value.toFixed(2))
 export const getArmedRule = armedRule
 
 export const syncRiskMirrors = () => {
-  const stop = {}
-  const trailing = {}
-  const target = {}
+  const stop: Record<string, number | null> = {}
+  const trailing: Record<string, number | null> = {}
+  const target: Record<string, number | null> = {}
   for (const position of allPositions()) {
     stop[position.tsym] = null
     trailing[position.tsym] = null
@@ -157,7 +157,11 @@ export const keepSaved = (rule) => {
 }
 
 // Applies a change optimistically, then saves it on the server in order.
-export const updateRule = (position, fields, deltas = {}) => {
+export const updateRule = (
+  position,
+  fields,
+  deltas: { slDelta?: number; targetDelta?: number } = {}
+) => {
   if (!usesServerManagedAccount) {
     notify('Server-side stop-loss and target need the server-managed Flattrade account.')
     return false
@@ -229,7 +233,7 @@ export const setStoploss = (position, type) => {
       notify('Remove the trailing target before using a trailing stop-loss.')
       return false
     }
-    const points = parseFloat(stoplossValue.value)
+    const points = parseFloat(String(stoplossValue.value))
     const converted = points > 0 && updateRule(position, { mode: 'trailing_sl', slPoints: points })
     if (converted) enableTrailingStoploss.value = true
     return converted
@@ -249,7 +253,7 @@ export const setStoploss = (position, type) => {
     console.log(`Quantity is zero for ${position.tsym}, no stoploss will be set.`)
     return false
   }
-  const points = parseFloat(stoplossValue.value)
+  const points = parseFloat(String(stoplossValue.value))
   if (!Number.isFinite(points) || !(points > 0)) {
     console.error(`Invalid stoploss value for ${position.tsym}`)
     return false
@@ -288,12 +292,12 @@ export const setTarget = (position) => {
     console.log(`Quantity is zero for ${position.tsym}, no target will be set.`)
     return false
   }
-  const points = parseFloat(targetValue.value)
+  const points = parseFloat(String(targetValue.value))
   if (!Number.isFinite(points) || !(points > 0)) {
     console.error(`Invalid target value for ${position.tsym}`)
     return false
   }
-  const trailPoints = parseFloat(targetTrailValue.value)
+  const trailPoints = parseFloat(String(targetTrailValue.value))
   if (enableTargetTrail.value && (!Number.isFinite(trailPoints) || !(trailPoints > 0))) {
     console.error('Invalid target trail value')
     return false
@@ -344,7 +348,7 @@ export const toggleTargetTrail = (position) => {
     notify('Switch the trailing stop-loss to a fixed one before using a trailing target.')
     return
   }
-  const trailPoints = parseFloat(targetTrailValue.value)
+  const trailPoints = parseFloat(String(targetTrailValue.value))
   if (!(trailPoints > 0)) {
     notify('Set the target trailing points first.')
     return

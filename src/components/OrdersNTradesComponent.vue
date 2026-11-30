@@ -16,7 +16,7 @@
             <tbody>
                 <template v-if="combinedOrdersAndTrades.length">
                     <template v-for="item in combinedOrdersAndTrades" :key="item.norenordno">
-                        <tr v-if="item.order.status !== 'COMPLETE'">
+                        <tr v-if="item.order && item.order.status !== 'COMPLETE'">
                             <td>Order</td>
                             <td :class="transactionSideClass(item.order.trantype)">{{ formatTranType(item.order.trantype) }}</td>
                             <td>
@@ -64,7 +64,7 @@
     <div class="d-md-none mt-3">
         <div v-if="combinedOrdersAndTrades.length" class="list-group">
             <div v-for="item in combinedOrdersAndTrades" :key="item.norenordno" class="list-group-item bg-color">
-                <template v-if="item.order.status !== 'COMPLETE'">
+                <template v-if="item.order && item.order.status !== 'COMPLETE'">
                     <h6 class="mb-2">Order</h6>
                     <div class="d-flex justify-content-between mb-2">
                         <span>Side:</span>
@@ -142,22 +142,18 @@
     </div>
 </template>
 
-<script setup>
-import { defineProps } from 'vue';
-
-// Formatters
+<script setup lang="ts">
+import type { BrokerAccount, BrokerOrder } from '@/types/domain'
 import { formatTradingSymbol, formatTime } from '@/composables/useFormatters';
 
-defineProps({
-    combinedOrdersAndTrades: {
-        type: Array,
-        required: true,
-    },
-    selectedBroker: {
-        type: Object,
-        required: true,
-    },
-});
+defineProps<{
+    combinedOrdersAndTrades: Array<{
+        norenordno: string;
+        order: BrokerOrder | null;
+        trade: BrokerOrder | null;
+    }>;
+    selectedBroker: BrokerAccount;
+}>();
 
 // Format trantype
 const formatTranType = (trantype) => {

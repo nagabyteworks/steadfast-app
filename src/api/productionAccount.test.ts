@@ -3,9 +3,6 @@ import axios from 'axios'
 import { initializeProductionAccount } from './productionAccount'
 import { productionAccount, productionAccountError } from '@/stores/globalStore'
 
-vi.hoisted(() => {
-  vi.stubGlobal('localStorage', jsdom.window.localStorage)
-})
 vi.mock('axios', () => ({ default: { get: vi.fn() } }))
 
 describe('server-managed broker migration', () => {
@@ -26,7 +23,7 @@ describe('server-managed broker migration', () => {
     localStorage.setItem('selectedBroker', JSON.stringify({
       brokerName: 'Flattrade', clientId: 'old', apiSecret: 'secret'
     }))
-    axios.get.mockResolvedValue({ data: { configured: true, clientId: 'server-user', hasSession: false } })
+    vi.mocked(axios.get).mockResolvedValue({ data: { configured: true, clientId: 'server-user', hasSession: false } })
 
     await initializeProductionAccount()
 
@@ -41,7 +38,7 @@ describe('server-managed broker migration', () => {
 
   it('reports server failure without restoring saved credentials', async () => {
     localStorage.setItem('FLATTRADE_API_TOKEN', 'old-token')
-    axios.get.mockRejectedValue(new Error('unavailable'))
+    vi.mocked(axios.get).mockRejectedValue(new Error('unavailable'))
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
     await initializeProductionAccount()
     expect(localStorage.getItem('FLATTRADE_API_TOKEN')).toBeNull()

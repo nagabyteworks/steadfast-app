@@ -186,6 +186,6 @@ export const setShoonyaCredentials = async () => {
 export const initializeBroker = () => {
   const storedBroker = localStorage.getItem('selectedBroker')
   if (storedBroker) {
-    updateSelectedBroker(JSON.parse(storedBroker))
+    updateSelectedBroker()
   }
 }

@@ -4,9 +4,6 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import PositionsTableComponent from './PositionsTableComponent.vue'
 
-vi.hoisted(() => {
-  vi.stubGlobal('localStorage', jsdom.window.localStorage)
-})
 
 import {
   flatTradePositionBook,
@@ -64,9 +61,9 @@ it('expands an aggregated position into independent lot rows', async () => {
     exch: 'NFO', prd: 'M', rpnl: '0', ls: '75'
   }]
   flatTradeBook.value = [
-    { tsym: 'NIFTYCE', exch: 'NFO', prd: 'M', trantype: 'B', norenordno: '1', flqty: '75', flprc: '100' },
-    { tsym: 'NIFTYCE', exch: 'NFO', prd: 'M', trantype: 'B', norenordno: '2', flqty: '75', flprc: '102' },
-    { tsym: 'NIFTYCE', exch: 'NFO', prd: 'M', trantype: 'B', norenordno: '3', flqty: '75', flprc: '104' }
+    { tsym: 'NIFTYCE', exch: 'NFO', prd: 'M', trantype: 'B', norenordno: '1', flid: '1', flqty: '75', flprc: '100', fltm: '2026-01-01 09:15:00' },
+    { tsym: 'NIFTYCE', exch: 'NFO', prd: 'M', trantype: 'B', norenordno: '2', flid: '2', flqty: '75', flprc: '102', fltm: '2026-01-01 09:16:00' },
+    { tsym: 'NIFTYCE', exch: 'NFO', prd: 'M', trantype: 'B', norenordno: '3', flid: '3', flqty: '75', flprc: '104', fltm: '2026-01-01 09:17:00' }
   ]
   riskRules.value = {}
 

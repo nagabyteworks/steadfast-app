@@ -22,6 +22,18 @@ import {
 // Trade Configuration Composables
 import { getExchangeSegment, updateStrikesForExpiry } from '@/composables/useTradeConfiguration'
 
+const getInitialPrice = (symbol: string) => {
+  switch (symbol) {
+    case 'NIFTY': return niftyPrice.value
+    case 'BANKNIFTY': return bankNiftyPrice.value
+    case 'FINNIFTY': return finniftyPrice.value
+    case 'MIDCPNIFTY': return midcpniftyPrice.value
+    case 'SENSEX': return sensexPrice.value
+    case 'BANKEX': return bankexPrice.value
+    default: return 'N/A'
+  }
+}
+
 export const fetchTradingData = async () => {
   const masterSymbols = ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX', 'BANKEX']
 

@@ -8,8 +8,9 @@
     "build": "vite build --mode production",
     "preview": "vite preview",
     "test:unit": "vitest",
-    "test:risk:coverage": "vitest run --coverage --coverage.reportOnFailure --coverage.include=src/composables/useRiskManagement.js --coverage.include=src/composables/useUiRiskTriggers.js --coverage.reporter=text --coverage.thresholds.perFile --coverage.thresholds.lines=70.01 --coverage.thresholds.statements=70.01 --coverage.thresholds.functions=70.01 --coverage.thresholds.branches=70.01 src/composables/useRiskManagement.test.js src/composables/useUiRiskTriggers.test.js src/composables/useDefaultProtectionLifecycle.test.js",
-    "lint": "eslint . --ext .vue,.js,.jsx,.cjs,.mjs --fix --ignore-path .gitignore",
+    "typecheck": "vue-tsc --noEmit",
+    "test:risk:coverage": "vitest run --coverage --coverage.reportOnFailure --coverage.include=src/composables/useRiskManagement.ts --coverage.include=src/composables/useUiRiskTriggers.ts --coverage.reporter=text --coverage.thresholds.perFile --coverage.thresholds.lines=70.01 --coverage.thresholds.statements=70.01 --coverage.thresholds.functions=70.01 --coverage.thresholds.branches=70.01 src/composables/useRiskManagement.test.ts src/composables/useUiRiskTriggers.test.ts src/composables/useDefaultProtectionLifecycle.test.ts",
+    "lint": "ESLINT_USE_FLAT_CONFIG=false eslint . --ext .vue,.ts,.tsx,.mjs --fix --ignore-path .gitignore",
     "format": "prettier --write src/"
   },
   "dependencies": {
@@ -37,7 +38,8 @@
   "devDependencies": {
     "@commitlint/cli": "^19.5.0",
     "@commitlint/config-conventional": "^19.5.0",
-    "@rushstack/eslint-patch": "^1.10.4",
+    "@types/node": "^22.10.2",
+    "@typescript-eslint/parser": "^8.48.1",
     "@vitejs/plugin-vue": "^5.1.2",
     "@vitest/coverage-v8": "^2.1.9",
     "@vue/eslint-config-prettier": "^9.0.0",
@@ -46,8 +48,10 @@
     "eslint-plugin-vue": "^9.27.0",
     "jsdom": "^24.1.1",
     "prettier": "^3.3.3",
+    "typescript": "^5.7.2",
     "vite": "^5.4.0",
-    "vitest": "^2.0.5"
+    "vitest": "^2.0.5",
+    "vue-tsc": "^3.2.3"
   },
   "engines": {
     "node": ">=20.18.0"

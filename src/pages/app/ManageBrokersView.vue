@@ -1,9 +1,10 @@
-<script setup>
+<script setup lang="ts">
 import { usesServerManagedAccount } from '@/config/profile';
-import { onMounted, onUnmounted } from 'vue';
+import { onMounted, onUnmounted, ref } from 'vue';
 import AppNavigationComponent from '@/components/AppNavigationComponent.vue';
 import { checkAllTokens } from '@/composables/useBrokerTokenValidator';
 import { isFlattradeAuthMessage } from '@/api/broker';
+import type { BrokerAccount } from '@/types/domain'
 
 // Formatters
 import { manageBrokerMaskClientId, maskTokenSecret } from '@/composables/useFormatters';
@@ -31,7 +32,7 @@ import {
 import { deleteBroker } from '@/composables/useBrokerFunctions';
 
 // Global State
-import { useManageBroker } from '@/composables/useManageBroker'
+import { updateBrokerToken, useManageBroker } from '@/composables/useManageBroker'
 
 const {
   visibleClientIds,
@@ -42,6 +43,17 @@ const {
   handleShoonyaLogin // Shoonya Token Generation
 } = useManageBroker()
 const isServerManaged = usesServerManagedAccount;
+const tokenBrokerName = ref('')
+const openTokenUpdate = (broker: BrokerAccount) => {
+  tokenBrokerName.value = broker.brokerName
+  API_TOKEN.value = broker.apiToken || ''
+  errorMessage.value = ''
+}
+const updateToken = () => {
+  if (!updateBrokerToken(tokenBrokerName.value, API_TOKEN.value)) {
+    errorMessage.value = 'Select a broker before updating its token.'
+  }
+}
 
 import {
   copyToClipboard,
@@ -153,6 +165,10 @@ onUnmounted(() => {
                 <span>
                   {{ maskTokenSecret(broker.apiToken || '-') }}
                 </span>
+                <button class="btn btn-sm btn-outline-secondary ms-2" data-bs-toggle="modal"
+                  data-bs-target="#UpdateToken" @click="openTokenUpdate(broker)" title="Update token">
+                  Edit
+                </button>
                 <button v-if="broker.apiToken" class="btn btn-sm btn-outline-secondary ms-2"
                   @click="copyToClipboard(broker.apiToken)" title="Copy token">
                   📋
@@ -263,7 +279,7 @@ onUnmounted(() => {
       <div class="modal-content">
         <div class="modal-header">
           <h1 class="modal-title fs-6" id="UpdateTokenLabel">
-            Update Token
+            Update {{ tokenBrokerName }} Token
           </h1>
           <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
         </div>

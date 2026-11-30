@@ -62,7 +62,7 @@ export const totalProfit = computed(() => {
   ) {
     return positionsWithCalculatedProfit.value.reduce((acc, position) => {
       const unrealizedProfit = position.calculatedUrmtom
-      const realizedProfit = parseFloat(position.rpnl) || 0
+      const realizedProfit = parseFloat(String(position.rpnl)) || 0
       return acc + unrealizedProfit + realizedProfit
     }, 0)
   }

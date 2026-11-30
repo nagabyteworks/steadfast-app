@@ -73,12 +73,13 @@
   </section>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { usesServerManagedAccount } from '@/config/profile';
 import { ref, computed, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import AppNavigationComponent from '@/components/AppNavigationComponent.vue';
 import { supportedBrokers } from '@/stores/globalStore';
+import type { BrokerAccount } from '@/types/domain'
 const router = useRouter();
 const isServerManaged = usesServerManagedAccount;
 const redirectURL = computed(() => {
@@ -115,7 +116,7 @@ const openBrokerDashboard = () => {
 
 const addBroker = () => {
   if (isServerManaged) return;
-  const brokerDetails = {
+  const brokerDetails: BrokerAccount = {
     brokerName: selectedBroker.value,
     clientId: clientId.value,
     apiKey: apiKey.value,

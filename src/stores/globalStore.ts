@@ -1,8 +1,22 @@
 import { ref, shallowRef, reactive, watch } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
+import type {
+  BrokerAccount,
+  BrokerOrder,
+  BrokerPosition,
+  BrokerRecord,
+  BrokerStreamHealth,
+  BrokerTrade,
+  ReconciliationRecord,
+  ReconciliationStatus,
+  RiskRule,
+  SymbolMarketData,
+  SymbolStrike,
+  TradingSymbol
+} from '@/types/domain'
 
 export const BASE_URL = import.meta.env.VITE_BASE_URL
-export const productionAccount = ref(null)
+export const productionAccount = ref<BrokerRecord | null>(null)
 export const productionAccountError = ref('')
 export const showLTPRangeBar = ref(false)
 export const showToast = ref(false)
@@ -17,21 +31,21 @@ export const tokenStatus = reactive({
   Shoonya: 'unknown'
 })
 
-export const selectedBroker = ref(null)
+export const selectedBroker = ref<BrokerAccount | null>(null)
 export const selectedBrokerName = ref('')
-export const selectedExchange = ref({})
+export const selectedExchange = ref<string | Record<string, never>>({})
 export const selectedMasterSymbol = ref('')
 export const selectedQuantity = ref(0)
-export const selectedExpiry = ref(null)
-export const selectedCallStrike = ref({})
-export const selectedPutStrike = ref({})
+export const selectedExpiry = ref<string | null>(null)
+export const selectedCallStrike = ref<SymbolStrike>({})
+export const selectedPutStrike = ref<SymbolStrike>({})
 export const callStrikeOffset = ref(localStorage.getItem('callStrikeOffset') || '0')
 export const putStrikeOffset = ref(localStorage.getItem('putStrikeOffset') || '0')
 export const expiryOffset = ref(localStorage.getItem('expiryOffset') || '0')
-export const exchangeSymbols = ref({})
-export const callStrikes = ref([])
-export const putStrikes = ref([])
-export const expiryDates = ref([])
+export const exchangeSymbols = ref<Record<string, string[] | Record<string, unknown>>>({})
+export const callStrikes = ref<SymbolStrike[]>([])
+export const putStrikes = ref<SymbolStrike[]>([])
+export const expiryDates = ref<string[]>([])
 export const synchronizeOnLoad = ref(true)
 export const niftyPrice = ref('N/A')
 export const bankNiftyPrice = ref('N/A')
@@ -40,17 +54,17 @@ export const midcpniftyPrice = ref('N/A')
 export const sensexPrice = ref('N/A')
 export const bankexPrice = ref('N/A')
 export const dataFetched = ref(false)
-export const lotsPerSymbol = ref({})
-export const flatOrderBook = ref([])
-export const flatTradeBook = ref([])
+export const lotsPerSymbol = ref<Record<string, number>>({})
+export const flatOrderBook = ref<BrokerOrder[]>([])
+export const flatTradeBook = ref<BrokerTrade[]>([])
 export const token = ref('')
-export const shoonyaOrderBook = ref([])
-export const shoonyaTradeBook = ref([])
-export const flatTradePositionBook = ref([])
+export const shoonyaOrderBook = ref<BrokerOrder[]>([])
+export const shoonyaTradeBook = ref<BrokerTrade[]>([])
+export const flatTradePositionBook = ref<BrokerPosition[]>([])
 export const flattradePositionsStale = ref(true)
-export const flattradePositionsLastUpdatedAt = ref(null)
-export const shoonyaPositionBook = ref([])
-export const fundLimits = ref({})
+export const flattradePositionsLastUpdatedAt = ref<number | null>(null)
+export const shoonyaPositionBook = ref<BrokerPosition[]>([])
+export const fundLimits = ref<BrokerRecord>({})
 export const quantities = ref({
   NIFTY: { lotSize: 75, maxLots: 10, freezeLimit: 72 },
   BANKNIFTY: { lotSize: 15, maxLots: 10, freezeLimit: 60 },
@@ -59,18 +73,18 @@ export const quantities = ref({
   SENSEX: { lotSize: 10, maxLots: 10, freezeLimit: 100 },
   BANKEX: { lotSize: 15, maxLots: 10, freezeLimit: 60 }
 })
-export const availableQuantities = ref([])
-export const selectedStrike = ref({})
+export const availableQuantities = ref<Array<{ lots: number; quantity: number }>>([])
+export const selectedStrike = ref<BrokerRecord>({})
 export const selectedProductType = ref(localStorage.getItem('selectedProductType') || '')
-export const limitPrice = ref(null)
+export const limitPrice = ref<number | '' | null>(null)
 export const modalTransactionType = ref('')
 export const modalOptionType = ref('')
-export const selectedShoonyaPositionsSet = ref(new Set())
-export const selectedFlattradePositionsSet = ref(new Set())
-export const positionsInExecution = ref({})
-export const socket = ref(null)
-export const lastMarketDataAt = ref(null)
-export const brokerStreamHealth = ref({
+export const selectedShoonyaPositionsSet = ref(new Set<string>())
+export const selectedFlattradePositionsSet = ref(new Set<string>())
+export const positionsInExecution = ref<Record<string, boolean>>({})
+export const socket = ref<WebSocket | null>(null)
+export const lastMarketDataAt = ref<number | null>(null)
+export const brokerStreamHealth = ref<BrokerStreamHealth>({
   authenticated: false,
   connectionState: 'unknown',
   localListener: false,
@@ -79,21 +93,21 @@ export const brokerStreamHealth = ref({
   retryAttempt: 0,
   updatedAt: null
 })
-export const latestCallLTP = ref('N/A')
-export const latestPutLTP = ref('N/A')
-export const defaultCallSecurityId = ref(null)
-export const defaultPutSecurityId = ref(null)
-export const positionLTPs = ref({})
-export const positionLTPUpdatedAt = ref({})
+export const latestCallLTP = ref<string | number>('N/A')
+export const latestPutLTP = ref<string | number>('N/A')
+export const defaultCallSecurityId = ref<string | null>(null)
+export const defaultPutSecurityId = ref<string | null>(null)
+export const positionLTPs = ref<Record<string, string | number>>({})
+export const positionLTPUpdatedAt = ref<Record<string, number>>({})
 // Percentage change versus the previous close, as reported by the broker feed
 export const masterPercentChange = ref(null)
 export const callPercentChange = ref(null)
 export const putPercentChange = ref(null)
-export const positionPercentChanges = ref({})
-export const positionSecurityIds = ref({})
-export const totalRiskType = ref(null)
+export const positionPercentChanges = ref<Record<string, number>>({})
+export const positionSecurityIds = ref<Record<string, string>>({})
+export const totalRiskType = ref<string | null>(null)
 export const totalRiskTypeToggle = ref(false)
-export const activeFetchFunction = ref(null)
+export const activeFetchFunction = ref('')
 export const masterOpenPrice = ref(localStorage.getItem('masterOpenPrice') || null)
 export const masterHighPrice = ref(localStorage.getItem('masterHighPrice') || null)
 export const masterLowPrice = ref(localStorage.getItem('masterLowPrice') || null)
@@ -108,7 +122,7 @@ export const putLowPrice = ref(localStorage.getItem('putLowPrice') || null)
 export const putClosePrice = ref(localStorage.getItem('putClosePrice') || null)
 export const showOHLCValues = ref(false)
 export const showStrikeDetails = ref(false)
-export const ltpCallbacks = ref({})
+export const ltpCallbacks = ref<Record<string, (value: string | number) => void>>({})
 export const customStrikePrice = ref('')
 export const notificationSound = ref(localStorage.getItem('notificationSound') !== 'false')
 export const riskClosingCountdown = ref(30)
@@ -127,9 +141,9 @@ export const closePositionsTarget = ref(
   JSON.parse(localStorage.getItem('closePositionsTarget') || 'false')
 )
 
-export const stoplosses = useLocalStorage('stoplosses', {})
-export const targets = useLocalStorage('targets', {})
-export const trailingStoplosses = useLocalStorage('trailingStoplosses', {})
+export const stoplosses = useLocalStorage<Record<string, number | null>>('stoplosses', {})
+export const targets = useLocalStorage<Record<string, number | null>>('targets', {})
+export const trailingStoplosses = useLocalStorage<Record<string, number | null>>('trailingStoplosses', {})
 
 export const enableStoploss = useLocalStorage('enableStoploss', true)
 export const stoplossValue = useLocalStorage('stoplossValue', 20)
@@ -140,11 +154,11 @@ export const enableTargetTrail = useLocalStorage('enableTargetTrail', true)
 export const targetTrailValue = useLocalStorage('targetTrailValue', 10)
 export const useUiTriggers = useLocalStorage('useUiTriggers', false)
 // Server-side stop-loss/target rules keyed by trading symbol.
-export const riskRules = ref({})
-export const reconciliationRequired = ref({})
+export const riskRules = ref<Record<string, RiskRule>>({})
+export const reconciliationRequired = ref<Record<string, ReconciliationRecord>>({})
 export const riskSyncAvailable = ref(false)
-export const reconciliationStatus = ref(null)
-export const lotRiskRules = useLocalStorage('lotRiskRules', {})
+export const reconciliationStatus = ref<ReconciliationStatus | null>(null)
+export const lotRiskRules = useLocalStorage<Record<string, BrokerRecord>>('lotRiskRules', {})
 
 // Trailing stop-loss and target trailing are alternatives. Target trailing needs both the
 // predefined stop-loss and target, so enabling it switches them on and disabling either
@@ -168,7 +182,11 @@ watch(enableStoploss, (enabled) => {
   if (!enabled) enableTargetTrail.value = false
 })
 
-export const symbolData = reactive({
+export const symbolData = reactive<Record<TradingSymbol, {
+  exchangeCode: string;
+  exchangeSecurityId: string;
+  expiryDay: number | null;
+}>>({
   NIFTY: { exchangeCode: 'NSE', exchangeSecurityId: '26000', expiryDay: 4 }, // Thursday
   BANKNIFTY: { exchangeCode: 'NSE', exchangeSecurityId: '26009', expiryDay: 3 }, // Wednesday
   FINNIFTY: { exchangeCode: 'NSE', exchangeSecurityId: '26037', expiryDay: 2 }, // Tuesday
@@ -176,7 +194,7 @@ export const symbolData = reactive({
   SENSEX: { exchangeCode: 'BSE', exchangeSecurityId: '1', expiryDay: 5 }, // Friday
   BANKEX: { exchangeCode: 'BSE', exchangeSecurityId: '12', expiryDay: null } // No specific expiry day
 })
-export const allSymbolsData = reactive({
+export const allSymbolsData = reactive<Record<TradingSymbol, SymbolMarketData>>({
   NIFTY: { expiryDates: [], callStrikes: [], putStrikes: [] },
   BANKNIFTY: { expiryDates: [], callStrikes: [], putStrikes: [] },
   FINNIFTY: { expiryDates: [], callStrikes: [], putStrikes: [] },
@@ -200,12 +218,19 @@ export const shoonyaOneTimePassword = ref('')
 export const errorMessage = ref('')
 export const statusMessage = ref('')
 export const userTriggeredTokenGeneration = ref(false) // Flag to track user-triggered token generation
-export const selectedBrokerToDelete = ref(null) // Store the broker to be deleted
+export const selectedBrokerToDelete = ref<BrokerAccount | null>(null) // Store the broker to be deleted
 export const savedStickyMTM = localStorage.getItem('stickyMTM')
 export const stickyMTM = ref(savedStickyMTM ? JSON.parse(savedStickyMTM) : false)
 export const userId = localStorage.getItem('userId')
 export const selectedOrderType = ref('LMT_LTP')
-export const currentSubscriptions = ref({
+export const currentSubscriptions = ref<{
+  masterSymbol: string | null;
+  masterSymbolExchangeCode: string | null;
+  masterSymbolSecurityId: string | null;
+  callOption: string | null;
+  putOption: string | null;
+  positionSymbols: string[];
+}>({
   masterSymbol: null,
   masterSymbolExchangeCode: null,
   masterSymbolSecurityId: null,
@@ -217,16 +242,16 @@ export const supportedBrokers = ['Flattrade', 'Shoonya']
 export const MAX_RECONNECT_ATTEMPTS = 5
 export const INITIAL_RECONNECT_DELAY = 1000
 export const reconnectAttempts = ref(0)
-export const reconnectTimeout = ref(null)
+export const reconnectTimeout = ref<ReturnType<typeof setTimeout> | null>(null)
 export const wsConnectionState = ref('disconnected')
 
 // Account refresh state shared with the navigation bar; the Trade page registers the handler
 export const accountRefreshing = ref(false)
-export const accountRefreshedAt = ref(null)
-export const accountRefreshHandler = shallowRef(null)
+export const accountRefreshedAt = ref<number | null>(null)
+export const accountRefreshHandler = shallowRef<(() => void | Promise<void>) | null>(null)
 
 // Persistent notices shown in the navigation notification dropdown
-export const systemNotices = ref([])
+export const systemNotices = ref<string[]>([])
 
 // Latest broker/order message, shown under the order buttons for 10 seconds
 export const brokerMessage = ref('')

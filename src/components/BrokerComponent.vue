@@ -43,20 +43,23 @@
     </section>
 </template>
 
-<script setup>
-import { defineProps, defineEmits, computed } from 'vue';
+<script setup lang="ts">
+import { computed } from 'vue';
 import { updateSelectedBrokerOnServer } from '../api/broker';
+import type { BrokerAccount } from '@/types/domain'
 
-const props = defineProps({
-    selectedBrokerName: String,
-    availableBrokers: Array,
-    brokerStatus: String,
-    availableBalance: Number,
-    usedAmount: [Number, String],
-    todayExpirySymbol: String,
-});
+const props = defineProps<{
+    selectedBrokerName?: string;
+    availableBrokers: BrokerAccount[];
+    brokerStatus?: string;
+    availableBalance?: number | null;
+    usedAmount?: number | string;
+    todayExpirySymbol?: string;
+}>();
 
-const emit = defineEmits(['update:selectedBrokerName']);
+const emit = defineEmits<{
+    'update:selectedBrokerName': [value: string];
+}>();
 
 const selectedBroker = computed({
     get: () => props.selectedBrokerName,
@@ -73,7 +76,7 @@ const selectedBroker = computed({
     }
 });
 
-const maskBrokerClientId = (clientId) => {
+const maskBrokerClientId = (clientId?: string) => {
     if (!clientId) return 'N/A'
     const length = clientId.length
     if (length <= 2) return clientId
@@ -86,7 +89,7 @@ const maskBrokerClientId = (clientId) => {
     return `${firstPart}${middleMask}${lastPart}`
 }
 
-const getBrokerClientId = (brokerName) => {
+const getBrokerClientId = (brokerName: string) => {
     let clientId = '';
     for (let i = 0; i < localStorage.length; i++) {
         const key = localStorage.key(i);

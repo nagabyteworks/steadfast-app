@@ -44,14 +44,14 @@
                             {{ formatTradingSymbol(position.tsym) }}
                         </td>
                         <td :class="[
-                            position.netqty > 0 ? 'text-success' :
-                                position.netqty < 0 ? 'text-danger' :
+                            Number(position.netqty) > 0 ? 'text-success' :
+                                Number(position.netqty) < 0 ? 'text-danger' :
                                     'text-secondary'
                         ]">
                             {{ position.netqty }}
                         </td>
-                        <td :class="{ 'text-success': position.netqty > 0, 'text-danger': position.netqty < 0 }">
-                            {{ position.netqty > 0 ? 'BUY' : position.netqty < 0 ? 'SELL' : '-' }} </td>
+                        <td :class="{ 'text-success': Number(position.netqty) > 0, 'text-danger': Number(position.netqty) < 0 }">
+                            {{ Number(position.netqty) > 0 ? 'BUY' : Number(position.netqty) < 0 ? 'SELL' : '-' }} </td>
                         <td v-if="position.netqty != 0">
                             <!-- SL & TSL -->
                             <div class="row" style="height: 24px;">
@@ -101,7 +101,7 @@
                         </td>
                         <td v-else>-</td>
                         <td style="width: 80px;"
-                            :class="{ 'text-success': parseFloat(positionLTPs[position.tsym]) > parseFloat(position.totbuyavgprc), 'text-danger': parseFloat(positionLTPs[position.tsym]) < parseFloat(position.totbuyavgprc) }">
+                            :class="{ 'text-success': parseFloat(String(positionLTPs[position.tsym])) > parseFloat(String(position.totbuyavgprc)), 'text-danger': parseFloat(String(positionLTPs[position.tsym])) < parseFloat(String(position.totbuyavgprc)) }">
                             {{ formatPrice(positionLTPs[position.tsym] ?? position.lp) }}
                             <div v-if="positionPercentChanges[position.tsym] !== undefined" class="small"
                                 :class="positionPercentChanges[position.tsym] >= 0 ? 'text-success' : 'text-danger'">
@@ -229,9 +229,9 @@
                         <strong>{{ formatTradingSymbol(position.tsym) }}</strong>
                         <span :class="[
                             'badge ms-2',
-                            position.netqty > 0 ? 'bg-success' : position.netqty < 0 ? 'bg-danger' : 'bg-secondary'
+                            Number(position.netqty) > 0 ? 'bg-success' : Number(position.netqty) < 0 ? 'bg-danger' : 'bg-secondary'
                         ]">
-                            {{ position.netqty > 0 ? 'BUY' : position.netqty < 0 ? 'SELL' : 'CLOSED' }} </span>
+                            {{ Number(position.netqty) > 0 ? 'BUY' : Number(position.netqty) < 0 ? 'SELL' : 'CLOSED' }} </span>
                     </div>
                     <div>
                         <span :class="[
@@ -362,25 +362,17 @@
     </div>
 </template>
 
-<script setup>
-const formatPercent = (value) => `${value >= 0 ? '+' : ''}${value.toFixed(2)}%`
+<script setup lang="ts">
+import type { BrokerAccount, BrokerPosition } from '@/types/domain'
+const formatPercent = (value: number) => `${value >= 0 ? '+' : ''}${value.toFixed(2)}%`
 import { positionsWithCalculatedProfit } from '@/composables/usePnlCalculations';
 import { computed } from 'vue';
 
-const props = defineProps({
-    selectedBroker: {
-        type: Object,
-        required: true,
-    },
-    selectedPositionsSet: {
-        type: Set,
-        default: () => new Set(),
-    },
-    positions: {
-        type: Array,
-        required: true,
-    },
-});
+const props = defineProps<{
+    selectedBroker: BrokerAccount;
+    selectedPositionsSet?: Set<string>;
+    positions: BrokerPosition[];
+}>();
 
 defineEmits([
     'update:selectedPositionsSet',
@@ -401,7 +393,7 @@ defineEmits([
     'edit-lot-stoploss',
     'edit-lot-target',
     'exit-lot',
-]);
+])
 
 
 // Formatters
@@ -464,7 +456,7 @@ const formatProductType = (prd) => {
 }
 
 // Compute a safe version of selectedPositionsSet
-const safeSelectedPositionsSet = computed(() => props.selectedPositionsSet || new Set());
+const safeSelectedPositionsSet = computed(() => props.selectedPositionsSet || new Set<string>());
 
 function handleCheckboxChange(event, tsym) {
     const updatedSet = new Set(safeSelectedPositionsSet.value);

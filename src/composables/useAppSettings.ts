@@ -24,6 +24,7 @@ import {
 
 // Trade Configuration Composables
 import { updateStrikesForExpiry } from '@/composables/useTradeConfiguration'
+import { closeAllPositions } from '@/composables/useOrderManagement'
 
 // PnL Calculations Composables
 import { totalCapitalPercentage, totalProfit } from '@/composables/usePnlCalculations'

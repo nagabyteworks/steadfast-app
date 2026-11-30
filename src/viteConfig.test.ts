@@ -1,17 +1,18 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { ConfigEnv } from 'vite'
 import viteConfig from '../vite.config'
 
 // Ignore the developer's repository-root .env so the tests are hermetic
 vi.mock('vite', async (importOriginal) => {
-  const actual = await importOriginal()
+  const actual = await importOriginal<typeof import('vite')>()
   return {
     ...actual,
     loadEnv: (mode, dir, prefixes) => (prefixes === '' ? {} : actual.loadEnv(mode, dir, prefixes))
   }
 })
 
-const production = { command: 'build', mode: 'production' }
+const production = { command: 'build', mode: 'production' } satisfies ConfigEnv
 
 afterEach(() => vi.unstubAllEnvs())
 
@@ -64,10 +65,11 @@ describe('production configuration', () => {
   it('routes broker proxy traffic through the local API', () => {
     vi.stubEnv('profile', 'dev')
     vi.stubEnv('TRADING_ENABLED', 'false')
-    const config = viteConfig({ command: 'serve', mode: 'development' })
+    const config = viteConfig({ command: 'serve', mode: 'development' } satisfies ConfigEnv)
     for (const broker of ['flattrade', 'shoonya']) {
       const path = `/${broker}Api`
       const proxy = config.server.proxy[path]
+      if (!proxy || typeof proxy === 'string') throw new Error(`Missing proxy configuration for ${path}`)
       expect(proxy.target).toBe('http://127.0.0.1:3000')
       expect(proxy.rewrite(`${path}/PlaceOrder`)).toBe(`/${broker}${path}/PlaceOrder`)
     }

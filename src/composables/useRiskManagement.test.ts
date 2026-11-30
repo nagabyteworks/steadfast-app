@@ -21,9 +21,6 @@ import {
   useUiTriggers
 } from '@/stores/globalStore'
 
-vi.hoisted(() => {
-  vi.stubGlobal('localStorage', jsdom.window.localStorage)
-})
 vi.mock('@/config/profile', () => ({ usesServerManagedAccount: true }))
 vi.mock('@/api/riskRules', () => ({
   fetchRiskRules: vi.fn(),
@@ -88,9 +85,9 @@ beforeEach(() => {
   reconciliationRequired.value = {}
   reconciliationStatus.value = null
   showToast.value = false
-  patchRiskRule.mockResolvedValue({})
-  deleteRiskRule.mockResolvedValue({})
-  createManualRiskRule.mockImplementation(async (tsym, settings) => {
+  vi.mocked(patchRiskRule).mockResolvedValue({})
+  vi.mocked(deleteRiskRule).mockResolvedValue({})
+  vi.mocked(createManualRiskRule).mockImplementation(async (tsym, settings) => {
     const activePosition = flatTradePositionBook.value.find((item) => item.tsym === tsym)
     const side = Number(activePosition.netqty) > 0 ? 'long' : 'short'
     const sign = side === 'long' ? 1 : -1
@@ -132,7 +129,7 @@ it('creates one server rule with stop-loss and target trailing from a new positi
   expect(targets.value.NIFTYCE).toBe(120)
   expect(riskRules.value.NIFTYCE.mode).toBe('target_trail')
   expect(createManualRiskRule).toHaveBeenCalledTimes(2)
-  expect(createManualRiskRule.mock.calls[0][1]).toMatchObject({
+  expect(vi.mocked(createManualRiskRule).mock.calls[0][1]).toMatchObject({
     kind: 'stop', stopPoints: 10, targetPoints: null
   })
 })
@@ -224,14 +221,14 @@ it('can re-add stop-loss and target after both levels were removed', async () =>
 it('uses the confirmed first fill rather than LTP or average for manual protection', async () => {
   positionLTPs.value = { NIFTYCE: 200 }
   const response = armed({ entry: 150, slPrice: 140, targetPrice: null })
-  createManualRiskRule.mockResolvedValueOnce(response)
+  vi.mocked(createManualRiskRule).mockResolvedValueOnce(response)
   expect(await setStoploss({ ...position, netavgprc: '125' }, 'static')).toBe(true)
   expect(riskRules.value.NIFTYCE).toMatchObject({ entry: 150, slPrice: 140 })
   expect(createManualRiskRule).toHaveBeenCalledWith('NIFTYCE', expect.objectContaining({ kind: 'stop', stopPoints: 10 }))
 })
 
 it('does not create manual protection when the first fill is unavailable', async () => {
-  createManualRiskRule.mockRejectedValueOnce({
+  vi.mocked(createManualRiskRule).mockRejectedValueOnce({
     response: { data: { message: 'Position needs reconciliation: opening fill unavailable' } }
   })
   expect(await setStoploss(position, 'static')).toBe(false)
@@ -307,7 +304,7 @@ it('mirrors only armed rules and clears removed rules', () => {
 })
 
 it('loads server outcomes and announces a concise recovery status', async () => {
-  fetchRiskRules.mockResolvedValue({ rules: [armed({ status: 'failed', message: 'exit failed', updatedAt: Date.now() })] })
+  vi.mocked(fetchRiskRules).mockResolvedValue({ rules: [armed({ status: 'failed', message: 'exit failed', updatedAt: Date.now() })] })
   await vi.waitFor(async () => {
     await syncRiskRules()
     expect(riskRules.value.NIFTYCE?.status).toBe('failed')
@@ -318,7 +315,7 @@ it('loads server outcomes and announces a concise recovery status', async () => 
 })
 
 it('retains and clears server reconciliation flags when risk rules are refreshed', async () => {
-  fetchRiskRules.mockResolvedValue({
+  vi.mocked(fetchRiskRules).mockResolvedValue({
     rules: [],
     reconciliation: [{
       tsym: 'NIFTYCE', status: 'RECONCILIATION_REQUIRED',
@@ -332,7 +329,7 @@ it('retains and clears server reconciliation flags when risk rules are refreshed
   await syncRiskRules()
   expect(reconciliationRequired.value.NIFTYCE?.status).toBe('RECONCILIATION_REQUIRED')
   expect(reconciliationStatus.value.positions.NIFTYCE).toBe('ACTION REQUIRED')
-  fetchRiskRules.mockResolvedValue({ rules: [], reconciliation: [] })
+  vi.mocked(fetchRiskRules).mockResolvedValue({ rules: [], reconciliation: [] })
   await syncRiskRules()
   expect(reconciliationRequired.value.NIFTYCE).toBeUndefined()
   expect(reconciliationStatus.value).toBeNull()

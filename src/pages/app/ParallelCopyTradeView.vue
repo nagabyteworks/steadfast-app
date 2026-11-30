@@ -15,6 +15,6 @@
   </section>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import AppNavigationComponent from '@/components/AppNavigationComponent.vue'
 </script>

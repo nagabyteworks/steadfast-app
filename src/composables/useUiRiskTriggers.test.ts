@@ -1,9 +1,5 @@
-/* global jsdom */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.hoisted(() => {
-  vi.stubGlobal('localStorage', jsdom.window.localStorage)
-})
 vi.mock('@/api/riskRules', () => ({
   patchRiskRule: vi.fn(),
   triggerUiRiskRule: vi.fn()
@@ -47,8 +43,8 @@ beforeEach(() => {
   positionLTPs.value = { NIFTYCE: 110 }
   positionLTPUpdatedAt.value = { NIFTYCE: Date.now() }
   riskRules.value = { NIFTYCE: armedRule() }
-  patchRiskRule.mockResolvedValue(armedRule())
-  triggerUiRiskRule.mockResolvedValue({ handled: true, status: 'exit_pending' })
+  vi.mocked(patchRiskRule).mockResolvedValue(armedRule())
+  vi.mocked(triggerUiRiskRule).mockResolvedValue({ handled: true, status: 'exit_pending' })
 })
 
 describe('evaluateUiRiskRule', () => {
@@ -100,7 +96,7 @@ it('persists UI trailing progress through the risk API', async () => {
   const updated = armedRule({ mode: 'trailing_sl', slPrice: 105 })
   riskRules.value = { NIFTYCE: armedRule({ mode: 'trailing_sl' }) }
   positionLTPs.value.NIFTYCE = 115
-  patchRiskRule.mockResolvedValueOnce(updated)
+  vi.mocked(patchRiskRule).mockResolvedValueOnce(updated)
 
   await checkUiRiskTriggers()
 

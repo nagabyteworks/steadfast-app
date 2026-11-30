@@ -15,6 +15,7 @@ import {
   selectedQuantity,
   selectedBroker,
   selectedProductType,
+  token,
   toastMessage,
   showToast,
   flatTradePositionBook,

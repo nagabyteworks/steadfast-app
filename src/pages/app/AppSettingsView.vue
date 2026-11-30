@@ -222,7 +222,7 @@
   </section>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import AppNavigationComponent from '@/components/AppNavigationComponent.vue'
 import { toggleLTPRangeBar, toggleOHLCValues, toggleStrikeDetails, toggleStickyMTM, toggleNotificationSound, saveOffsets, saveExpiryOffset } from '@/composables/useAppSettings'
 

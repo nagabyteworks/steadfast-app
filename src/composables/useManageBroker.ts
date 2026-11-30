@@ -20,6 +20,18 @@ import {
 import { validateToken } from '@/composables/useBrokerTokenValidator'
 import { getAllBrokersFromLocalStorage } from '@/composables/useFormatters'
 
+export const updateBrokerToken = (brokerName: string, token: string) => {
+  if (brokerName === 'Flattrade') {
+    FLATTRADE_API_TOKEN.value = token
+    return true
+  }
+  if (brokerName === 'Shoonya') {
+    SHOONYA_API_TOKEN.value = token
+    return true
+  }
+  return false
+}
+
 export function useManageBroker() {
   // Track visibility for each broker's client ID
   const visibleClientIds = ref({})
@@ -255,13 +267,8 @@ export function useManageBroker() {
       }
 
       const jDataString = JSON.stringify(jData)
-      const payload = `jData=${jDataString}&jKey=${apiKey}`
-
-        ? `${BASE_URL}/shoonya/login`
-        : `${BASE_URL}/shoonya/login`
-
       const response = await axios.post(
-        apiUrl,
+        `${BASE_URL}/shoonya/login`,
         {
           jKey: apiKey,
           jData: jDataString

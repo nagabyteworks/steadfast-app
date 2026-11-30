@@ -1,5 +1,5 @@
 import { usesServerManagedAccount } from '@/config/profile'
-import { selectedBroker } from '@/stores/globalStore'
+import { selectedBroker, token } from '@/stores/globalStore'
 import axios from 'axios'
 import { logRequestError } from '@/api/requestError'
 

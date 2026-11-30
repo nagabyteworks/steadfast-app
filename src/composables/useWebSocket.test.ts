@@ -14,10 +14,6 @@ import {
 import { brokerStatus } from '@/composables/useBrokerFunctions'
 import { connectWebSocket, disconnectWebSocket } from './useWebSocket'
 
-vi.hoisted(() => {
-  vi.stubGlobal('localStorage', jsdom.window.localStorage)
-})
-
 vi.mock('@/composables/useBrokerFunctions', () => ({
   brokerStatus: { value: 'Connected' }
 }))
@@ -26,22 +22,34 @@ vi.mock('@/composables/useTradeConfiguration', () => ({
   getExchangeSegment: () => 'NSE'
 }))
 
-const webSockets = []
+type MockSentMessage = {
+  action?: string;
+  symbols?: string[];
+  [key: string]: unknown;
+}
+
+const webSockets: MockWebSocket[] = []
 
 class MockWebSocket {
   static CONNECTING = 0
   static OPEN = 1
   static CLOSING = 2
   static CLOSED = 3
+  url: string
+  readyState: number
+  sent: MockSentMessage[]
+  onopen?: () => void
+  onerror?: () => void
+  onclose?: (event: { wasClean: boolean }) => void
 
-  constructor(url) {
+  constructor(url: string) {
     this.url = url
     this.readyState = MockWebSocket.CONNECTING
     this.sent = []
     webSockets.push(this)
   }
 
-  send(message) {
+  send(message: string) {
     this.sent.push(JSON.parse(message))
   }
 
@@ -66,7 +74,6 @@ describe('broker WebSocket lifecycle', () => {
     vi.stubGlobal('WebSocket', MockWebSocket)
     webSockets.length = 0
     selectedBroker.value = { brokerName: 'Flattrade' }
-    brokerStatus.value = 'Connected'
     selectedMasterSymbol.value = 'NIFTY'
     exchangeSymbols.value = {
       symbolData: {

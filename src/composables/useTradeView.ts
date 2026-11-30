@@ -151,6 +151,7 @@ import {
 } from '@/composables/useWebSocket'
 
 import { setDefaultExpiry } from '@/composables/useAppSettings'
+import type { BrokerOrder } from '@/types/domain'
 
 // PnL Calculations Composables
 import {
@@ -170,10 +171,16 @@ export const exchangeOptions = computed(() => {
 })
 // One list of master symbols across exchanges; the exchange is derived from the symbol
 export const masterSymbolOptions = computed(() =>
-  exchangeOptions.value.flatMap((exchange) => exchangeSymbols.value[exchange] || [])
+  exchangeOptions.value.flatMap((exchange) => {
+    const symbols = exchangeSymbols.value[exchange]
+    return Array.isArray(symbols) ? symbols : []
+  })
 )
 const exchangeForSymbol = (symbol) =>
-  exchangeOptions.value.find((exchange) => exchangeSymbols.value[exchange]?.includes(symbol))
+  exchangeOptions.value.find((exchange) => {
+    const symbols = exchangeSymbols.value[exchange]
+    return Array.isArray(symbols) && symbols.includes(symbol)
+  })
 export const todayExpirySymbol = computed(() => {
   const today = new Date()
   const dayOfWeek = today.getDay() // 0 is Sunday, 1 is Monday, ..., 6 is Saturday
@@ -192,22 +199,28 @@ export const maxLots = computed(() => {
   return instrument ? instrument.maxLots : 10
 })
 export const combinedOrdersAndTrades = computed(() => {
-  const combined = {}
+  const combined: Record<string, {
+    norenordno: string;
+    order: BrokerOrder | null;
+    trade: BrokerOrder | null;
+  }> = {}
 
   if (selectedBroker.value?.brokerName === 'Flattrade') {
     // Process Flattrade orders and trades
     if (Array.isArray(flatOrderBook.value)) {
       flatOrderBook.value.forEach((order) => {
-        combined[order.norenordno] = { order, trade: null }
+        const norenordno = String(order.norenordno)
+        combined[norenordno] = { norenordno, order, trade: null }
       })
     }
 
     if (Array.isArray(flatTradeBook.value)) {
       flatTradeBook.value.forEach((trade) => {
-        if (combined[trade.norenordno]) {
-          combined[trade.norenordno].trade = trade
+        const norenordno = String(trade.norenordno)
+        if (combined[norenordno]) {
+          combined[norenordno].trade = trade
         } else {
-          combined[trade.norenordno] = { order: null, trade }
+          combined[norenordno] = { norenordno, order: null, trade }
         }
       })
     }
@@ -215,16 +228,18 @@ export const combinedOrdersAndTrades = computed(() => {
     // Process Shoonya orders and trades
     if (Array.isArray(shoonyaOrderBook.value)) {
       shoonyaOrderBook.value.forEach((order) => {
-        combined[order.norenordno] = { order, trade: null }
+        const norenordno = String(order.norenordno)
+        combined[norenordno] = { norenordno, order, trade: null }
       })
     }
 
     if (Array.isArray(shoonyaTradeBook.value)) {
       shoonyaTradeBook.value.forEach((trade) => {
-        if (combined[trade.norenordno]) {
-          combined[trade.norenordno].trade = trade
+        const norenordno = String(trade.norenordno)
+        if (combined[norenordno]) {
+          combined[norenordno].trade = trade
         } else {
-          combined[trade.norenordno] = { order: null, trade }
+          combined[norenordno] = { norenordno, order: null, trade }
         }
       })
     }
@@ -233,7 +248,7 @@ export const combinedOrdersAndTrades = computed(() => {
   return Object.values(combined).sort((a, b) => {
     const aTime = a.order?.norentm || a.trade?.norentm
     const bTime = b.order?.norentm || b.trade?.norentm
-    return new Date(bTime) - new Date(aTime) // Sort in descending order (most recent first)
+    return new Date(String(bTime)).getTime() - new Date(String(aTime)).getTime()
   })
 })
 
@@ -267,7 +282,7 @@ export const ltpMarkerPosition = computed(() => {
 export const callLtpRangeWidth = computed(() => {
   const low = parseFloat(callLowPrice.value)
   const high = parseFloat(callHighPrice.value)
-  const ltp = parseFloat(latestCallLTP.value)
+  const ltp = parseFloat(String(latestCallLTP.value))
 
   if (isNaN(low) || isNaN(high) || isNaN(ltp) || high === low) {
     return 0
@@ -278,7 +293,7 @@ export const callLtpRangeWidth = computed(() => {
 export const callLtpMarkerPosition = computed(() => {
   const low = parseFloat(callLowPrice.value)
   const high = parseFloat(callHighPrice.value)
-  const ltp = parseFloat(latestCallLTP.value) // Use the appropriate LTP value
+  const ltp = parseFloat(String(latestCallLTP.value)) // Use the appropriate LTP value
 
   if (isNaN(low) || isNaN(high) || isNaN(ltp) || high === low) {
     return 0
@@ -290,7 +305,7 @@ export const callLtpMarkerPosition = computed(() => {
 export const putLtpRangeWidth = computed(() => {
   const low = parseFloat(putLowPrice.value)
   const high = parseFloat(putHighPrice.value)
-  const ltp = parseFloat(latestPutLTP.value)
+  const ltp = parseFloat(String(latestPutLTP.value))
 
   if (isNaN(low) || isNaN(high) || isNaN(ltp) || high === low) {
     return 0
@@ -301,7 +316,7 @@ export const putLtpRangeWidth = computed(() => {
 export const putLtpMarkerPosition = computed(() => {
   const low = parseFloat(putLowPrice.value)
   const high = parseFloat(putHighPrice.value)
-  const ltp = parseFloat(latestPutLTP.value) // Use the appropriate LTP value
+  const ltp = parseFloat(String(latestPutLTP.value)) // Use the appropriate LTP value
 
   if (isNaN(low) || isNaN(high) || isNaN(ltp) || high === low) {
     return 0
@@ -351,16 +366,18 @@ export const availableStrikes = computed(() => {
     ...callStrikes.value.map((strike) => strike.strikePrice),
     ...putStrikes.value.map((strike) => strike.strikePrice)
   ])
-  return Array.from(allStrikes).sort((a, b) => a - b)
+  return Array.from(allStrikes)
+    .filter((strike): strike is string | number => strike != null)
+    .sort((a, b) => Number(a) - Number(b))
 })
 
 export const isValidLimitPrice = computed(() => {
-  return limitPrice.value > 0 && limitPrice.value !== ''
+  return Number(limitPrice.value) > 0 && limitPrice.value !== ''
 })
 export const limitPriceErrorMessage = computed(() => {
   if (limitPrice.value === '') {
     return 'Limit price is required.'
-  } else if (limitPrice.value <= 0) {
+  } else if (Number(limitPrice.value) <= 0) {
     return 'Enter a limit price.'
   }
   return ''
@@ -408,7 +425,7 @@ export const setDefaultExchangeAndMasterSymbol = () => {
 }
 
 export const saveUserChoice = () => {
-  localStorage.setItem('selectedExchange', selectedExchange.value)
+  localStorage.setItem('selectedExchange', String(selectedExchange.value))
   localStorage.setItem('selectedMasterSymbol', selectedMasterSymbol.value)
 }
 
@@ -509,8 +526,8 @@ export const handleOrderTypeChange = () => {
 }
 export const getCurrentLTP = () => {
   return modalOptionType.value === 'CALL'
-    ? parseFloat(latestCallLTP.value)
-    : parseFloat(latestPutLTP.value)
+    ? parseFloat(String(latestCallLTP.value))
+    : parseFloat(String(latestPutLTP.value))
 }
 
 export const copyToClipboard = (text) => {

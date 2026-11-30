@@ -11,9 +11,6 @@ import {
 
 vi.mock('@/config/profile', () => ({ usesServerManagedAccount: false, isProductionProfile: false }))
 
-vi.hoisted(() => {
-  vi.stubGlobal('localStorage', jsdom.window.localStorage)
-})
 afterEach(() => vi.restoreAllMocks())
 
 it('marks positions stale instead of clearing them on a failed refresh', async () => {

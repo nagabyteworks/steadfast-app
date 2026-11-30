@@ -11,6 +11,6 @@
     </div>
 </template>
 
-<script setup>
+<script setup lang="ts">
 import { accountRefreshHandler, accountRefreshing, accountRefreshedAt } from '@/stores/globalStore'
 </script>
