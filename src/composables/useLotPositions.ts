@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import {
   flatTradePositionBook,
   shoonyaPositionBook,
@@ -7,10 +7,15 @@ import {
   positionLTPs,
   selectedBroker,
   quantities,
+  useUiTriggers,
+  stoplosses,
+  trailingStoplosses,
+  targets,
   toastMessage,
   showToast
 } from '@/stores/globalStore'
 import { fetchLots, syncLots, triggerLot, updateLotProtection, exitLots } from '@/api/lots'
+import { currentMonitor } from '@/composables/useRiskManagement'
 
 export const brokerLots = ref([])
 
@@ -216,15 +221,27 @@ export const lotPositionsBySymbol = computed(() => {
   }))
 })
 
+// The position-level rule has priority: while it sets a stop-loss (fixed or trailing) the lots' own
+// stop-losses are ignored, and while it sets a target the lots' targets are ignored.
+export const parentOverrides = (symbol) => ({
+  stopLoss: stoplosses.value[symbol] != null || trailingStoplosses.value[symbol] != null,
+  target: targets.value[symbol] != null,
+})
+
 const lotTriggerInFlight = new Set()
 export const checkLotProtectionTriggers = async () => {
+  // Server-monitored lots are triggered by the WebSocket service, never from this tab.
+  if (!useUiTriggers.value) return
   for (const lot of brokerLots.value) {
+    if (lot.monitor !== 'ui') continue
     if (lot.status === 'EXIT_PENDING' || lot.status === 'EXIT_PARTIALLY_FILLED' ||
         lot.status === 'EXIT_COMPLETED' || lot.remainingQuantity <= 0 ||
         !lot.protectionEnabled) continue
     const ltp = Number(positionLTPs.value[lot.symbol])
     if (!Number.isFinite(ltp) || ltp <= 0 || lotTriggerInFlight.has(lot.lotId)) continue
-    const { stopLoss, target } = lot
+    const overridden = parentOverrides(lot.symbol)
+    const stopLoss = overridden.stopLoss ? null : lot.stopLoss
+    const target = overridden.target ? null : lot.target
     const sign = lot.side === 'long' ? 1 : -1
     let reason = null
     if (stopLoss != null && sign * (ltp - Number(stopLoss)) <= 0) reason = 'Stop-loss'
@@ -286,3 +303,13 @@ export const exitLotCount = async (position, lots) => {
     await syncLotLedger()
   }
 }
+
+// Moves every protected lot to the monitor chosen with the SL/Target Monitor switch.
+watch(useUiTriggers, () => {
+  const monitor = currentMonitor()
+  for (const lot of brokerLots.value) {
+    if (lot.remainingQuantity > 0 && lot.monitor !== monitor && (lot.stopLoss != null || lot.target != null)) {
+      void saveLotProtection(lot.lotId, { monitor })
+    }
+  }
+})

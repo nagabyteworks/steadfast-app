@@ -11,7 +11,8 @@ import {
   positionLTPs,
   reconciliationRequired,
   riskRules,
-  selectedBroker
+  selectedBroker,
+  stoplosses
 } from '@/stores/globalStore'
 import { expandedPositionSymbols, brokerLots } from '@/composables/useLotPositions'
 
@@ -132,5 +133,32 @@ it('exits a chosen number of lots and keeps each lot\'s own stop-loss and target
   expect(lotRows[0].text()).toContain('Set Target')
   expect(lotRows[1].text()).toContain('Exiting')
   expect(lotRows[2].text()).toContain('Set SL')
+  brokerLots.value = []
+})
+
+it('marks a lot stop-loss as overridden while the position has its own', async () => {
+  selectedBroker.value = { brokerName: 'Flattrade' }
+  flatTradePositionBook.value = [{
+    tsym: 'NIFTYCE', netqty: '75', netavgprc: '100', lp: '105', exch: 'NFO', prd: 'M', rpnl: '0', ls: '75'
+  }]
+  riskRules.value = {}
+  brokerLots.value = [{
+    lotId: 'NIFTYCE:A1:L1', symbol: 'NIFTYCE', exchange: 'NFO', productType: 'M', side: 'long', quantity: 75,
+    remainingQuantity: 75, entryAveragePrice: 100, status: 'OPEN', stopLoss: 90, target: 120, legacy: false
+  }]
+  expandedPositionSymbols.value = new Set(['NIFTYCE'])
+  const lotLevels = () => {
+    const wrapper = mount(PositionsTableComponent, {
+      props: { positions: flatTradePositionBook.value, selectedBroker: selectedBroker.value }
+    })
+    return wrapper.find('.lot-position-row').findAll('.overridden-level').map((node) => node.text())
+  }
+
+  stoplosses.value = {}
+  expect(lotLevels()).toEqual([])
+  stoplosses.value = { NIFTYCE: 95 }
+  expect(lotLevels()).toEqual(['90'])
+
+  stoplosses.value = {}
   brokerLots.value = []
 })

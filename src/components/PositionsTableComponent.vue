@@ -183,6 +183,8 @@
                                     class="btn btn-outline btn-xs" :disabled="!isLotExitable(lot)"
                                     @click="$emit('set-lot-stoploss', lot)">Set SL</button>
                                 <EditableRiskValue v-else :value="lot.stopLoss"
+                                    :class="{ 'overridden-level': parentOverrides(position.tsym).stopLoss }"
+                                    :title="overrideTitle(position, 'stop-loss')"
                                     @commit="(price) => $emit('edit-lot-stoploss', lot, price)" />
                             </template>
                             <span v-else>-</span>
@@ -194,6 +196,8 @@
                                     class="btn btn-outline btn-xs" :disabled="!isLotExitable(lot)"
                                     @click="$emit('set-lot-target', lot)">Set Target</button>
                                 <EditableRiskValue v-else :value="lot.target" bgClass="bg-success text-white"
+                                    :class="{ 'overridden-level': parentOverrides(position.tsym).target }"
+                                    :title="overrideTitle(position, 'target')"
                                     @commit="(price) => $emit('edit-lot-target', lot, price)" />
                             </template>
                             <span v-else>-</span>
@@ -293,11 +297,15 @@
                                 v-if="lot.stopLoss == null" :disabled="!isLotExitable(lot)"
                                 @click="$emit('set-lot-stoploss', lot)">Set SL</button>
                             <EditableRiskValue v-else :value="lot.stopLoss"
+                                :class="{ 'overridden-level': parentOverrides(position.tsym).stopLoss }"
+                                :title="overrideTitle(position, 'stop-loss')"
                                 @commit="(price) => $emit('edit-lot-stoploss', lot, price)" />
                             <button class="btn btn-outline btn-xs"
                                 v-if="lot.target == null" :disabled="!isLotExitable(lot)"
                                 @click="$emit('set-lot-target', lot)">Set Target</button>
                             <EditableRiskValue v-else :value="lot.target" bgClass="bg-success text-white"
+                                :class="{ 'overridden-level': parentOverrides(position.tsym).target }"
+                                :title="overrideTitle(position, 'target')"
                                 @commit="(price) => $emit('edit-lot-target', lot, price)" />
                             <button v-if="isLotExitable(lot)" class="btn btn-outline-danger btn-xs ms-auto"
                                 @click="$emit('exit-lot', lot)">Exit Lot</button>
@@ -429,7 +437,7 @@ const stoplosses = withNullDefault(stoplossMirror)
 const targets = withNullDefault(targetMirror)
 const trailingStoplosses = withNullDefault(trailingStoplossMirror)
 import {
-    lotPositionsBySymbol, expandedPositionSymbols, toggleExpandedPosition, exitableLotCount, isLotExitable
+    lotPositionsBySymbol, expandedPositionSymbols, toggleExpandedPosition, exitableLotCount, isLotExitable, parentOverrides
 } from '@/composables/useLotPositions'
 const targetTrailing = computed(() =>
     Object.fromEntries(Object.entries(riskRules.value).map(([tsym, rule]) => [tsym, rule.status === 'armed' && rule.mode === 'target_trail'])))
@@ -509,6 +517,10 @@ const setLotsToExit = (position, event) => {
     event.target.value = String(lotsToExit(position))
 }
 
+const overrideTitle = (position, kind) => parentOverrides(position.tsym)[kind === 'target' ? 'target' : 'stopLoss']
+    ? `Overridden by the position-level ${kind}; this lot's ${kind} is not used while it is set`
+    : 'Click to edit'
+
 const lotPositionsFor = (position) => lotPositionsBySymbol.value[position.tsym] || []
 const lotNumber = (lot, position) => {
     const lots = lotPositionsFor(position)
@@ -529,6 +541,11 @@ const lotNumber = (lot, position) => {
 
 .lot-position-row td {
     border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.overridden-level {
+    text-decoration: line-through;
+    opacity: 0.55;
 }
 
 .exit-lots-input {

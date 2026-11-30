@@ -139,11 +139,12 @@
           </div>
 
           <div v-if="isServerManaged" class="col-12 col-md-4 col-lg-3 mt-md-1 mt-lg-2">
-            <label for="useUiTriggers" class="form-label mb-0 small">SL/Target Monitor</label>
+            <label for="useUiTriggers" class="form-label mb-0 small"
+              title="Where stop-loss, target, trailing stop-loss, target trailing and lot levels are watched. A browser monitor needs this tab open with fresh quotes.">SL / Target / Trailing / Lots Monitor</label>
             <div class="form-check form-switch">
               <input class="form-check-input" type="checkbox" id="useUiTriggers" v-model="useUiTriggers" />
               <label class="form-check-label small" for="useUiTriggers">
-                {{ useUiTriggers ? 'This tab (UI)' : 'Server' }}
+                {{ useUiTriggers ? 'Browser (this tab)' : 'Server' }}
               </label>
             </div>
           </div>
@@ -705,9 +706,10 @@ import { closeAllPositions, cancelPendingOrders, closeSelectedPositions, closePo
 import { syncLotLedger, checkLotProtectionTriggers, brokerLots, saveLotProtection, exitLotCount } from '@/composables/useLotPositions'
 import { exitLot as submitLotExit } from '@/api/lots'
 import { createPairOrderFlow } from '@/composables/usePairOrderFlow'
+import { isAutoRefreshWindow } from '@/composables/useRefreshWindow'
 
 // Risk Management Composables
-import { checkStoplossesAndTargets, getPositionRiskStatus, setStoploss, removeStoploss, increaseStoploss, decreaseStoploss, setTarget, removeTarget, increaseTarget, decreaseTarget, setStoplossPrice, setTargetPrice, toggleTargetTrail, syncRiskRules } from '@/composables/useRiskManagement'
+import { checkStoplossesAndTargets, getPositionRiskStatus, setStoploss, removeStoploss, increaseStoploss, decreaseStoploss, setTarget, removeTarget, increaseTarget, decreaseTarget, setStoplossPrice, setTargetPrice, toggleTargetTrail, syncRiskRules, currentMonitor } from '@/composables/useRiskManagement'
 import { checkUiRiskTriggers } from '@/composables/useUiRiskTriggers'
 
 // Keyboard Shortcuts Composables
@@ -904,7 +906,7 @@ const setLotStoploss = (lot) => {
     showToast.value = true
     return
   }
-  void saveLotProtection(lot.lotId, { stopLoss, protectionEnabled: true })
+  void saveLotProtection(lot.lotId, { stopLoss, protectionEnabled: true, monitor: currentMonitor() })
 }
 const setLotTarget = (lot) => {
   const target = lotLevel(lot, targetValue.value, 1)
@@ -913,7 +915,7 @@ const setLotTarget = (lot) => {
     showToast.value = true
     return
   }
-  void saveLotProtection(lot.lotId, { target, protectionEnabled: true })
+  void saveLotProtection(lot.lotId, { target, protectionEnabled: true, monitor: currentMonitor() })
 }
 // A cleared field removes that level from the lot.
 const editLotStoploss = (lot, price) =>
@@ -1037,7 +1039,9 @@ onMounted(async () => {
     checkStoplossesAndTargets();
     void checkUiRiskTriggers();
   }, 1000);
-  accountRefreshInterval = setInterval(refreshAccount, 3000);
+  accountRefreshInterval = setInterval(() => {
+    if (isAutoRefreshWindow()) void refreshAccount();
+  }, 3000);
   accountRefreshHandler.value = refreshAccount;
 });
 
