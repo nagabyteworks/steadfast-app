@@ -7,9 +7,10 @@ import {
   positionLTPs,
   selectedBroker,
   quantities,
-  lotRiskRules
+  toastMessage,
+  showToast
 } from '@/stores/globalStore'
-import { fetchLots, syncLots, triggerLot, updateLotProtection } from '@/api/lots'
+import { fetchLots, syncLots, triggerLot, updateLotProtection, exitLots } from '@/api/lots'
 
 export const brokerLots = ref([])
 
@@ -223,9 +224,7 @@ export const checkLotProtectionTriggers = async () => {
         !lot.protectionEnabled) continue
     const ltp = Number(positionLTPs.value[lot.symbol])
     if (!Number.isFinite(ltp) || ltp <= 0 || lotTriggerInFlight.has(lot.lotId)) continue
-    const local = lotRiskRules.value[lot.lotId] || {}
-    const stopLoss = local.stopLoss ?? lot.stopLoss
-    const target = local.target ?? lot.target
+    const { stopLoss, target } = lot
     const sign = lot.side === 'long' ? 1 : -1
     let reason = null
     if (stopLoss != null && sign * (ltp - Number(stopLoss)) <= 0) reason = 'Stop-loss'
@@ -240,5 +239,50 @@ export const checkLotProtectionTriggers = async () => {
     } finally {
       lotTriggerInFlight.delete(lot.lotId)
     }
+  }
+}
+
+const notify = (message) => {
+  toastMessage.value = message
+  showToast.value = true
+}
+
+const isExitInFlight = (lot) => ['EXIT_PENDING', 'EXIT_PARTIALLY_FILLED', 'EXIT_COMPLETED'].includes(lot.status)
+export const isLotExitable = (lot) => lot.remainingQuantity > 0 && !isExitInFlight(lot)
+
+// Lots of a position that can still be exited; positions without lot records count whole contract lots.
+export const exitableLotCount = (position) => {
+  const lots = lotPositionsBySymbol.value[position.tsym] || []
+  if (lots.length) return lots.filter(isLotExitable).length
+  const lotSize = Number(position.ls)
+  const quantity = Math.abs(Number(position.netqty ?? position.netQty ?? 0))
+  return lotSize > 0 ? Math.max(1, Math.floor(quantity / lotSize)) : 1
+}
+
+// Applies a stop-loss/target change to one lot right away, then confirms it with the server.
+export const saveLotProtection = async (lotId, patch) => {
+  const previous = brokerLots.value
+  brokerLots.value = previous.map((lot) => lot.lotId === lotId ? { ...lot, ...patch } : lot)
+  try {
+    const { lot } = await updateLotProtection(lotId, patch)
+    brokerLots.value = brokerLots.value.map((item) => item.lotId === lotId ? lot : item)
+  } catch (error) {
+    brokerLots.value = previous
+    notify(error.response?.data?.message || 'Unable to save the lot stop-loss/target')
+  }
+}
+
+export const exitLotCount = async (position, lots) => {
+  const ltp = Number(positionLTPs.value[position.tsym])
+  try {
+    const result = await exitLots({
+      symbol: position.tsym, exchange: position.exch, productType: position.prd, lots,
+      ltp: Number.isFinite(ltp) && ltp > 0 ? ltp : null,
+    })
+    notify(`${position.tsym}: exiting ${result.submitted} of ${result.requested} lot(s)`)
+  } catch (error) {
+    notify(error.response?.data?.message || 'Unable to exit the lots')
+  } finally {
+    await syncLotLedger()
   }
 }

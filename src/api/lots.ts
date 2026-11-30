@@ -14,3 +14,6 @@ export const triggerLot = async (lotId, trigger) =>
   (await axios.post(`${endpoint}/${encodeURIComponent(lotId)}/trigger`, trigger)).data
 export const exitLot = async (lotId, ltp) =>
   (await axios.post(`${endpoint}/${encodeURIComponent(lotId)}/exit`, ltp ? { ltp } : {})).data
+export const exitLots = async (payload: {
+  symbol: string; exchange?: string; productType?: string; lots: number; ltp?: number | null
+}) => (await axios.post(`${endpoint}/exit`, payload)).data

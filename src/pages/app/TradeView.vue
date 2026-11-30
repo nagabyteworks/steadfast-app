@@ -515,7 +515,7 @@
                 @set-stoploss="(position, type) => setStoploss(position, type)" @remove-stoploss="removeStoploss"
                 @increase-stoploss="increaseStoploss" @decrease-stoploss="decreaseStoploss" @set-target="setTarget"
                 @remove-target="removeTarget" @increase-target="increaseTarget" @decrease-target="decreaseTarget"
-                @edit-stoploss="setStoplossPrice" @edit-target="setTargetPrice" @toggle-target-trail="toggleTargetTrail" @exit-position="closePosition"
+                @edit-stoploss="setStoplossPrice" @edit-target="setTargetPrice" @toggle-target-trail="toggleTargetTrail" @exit-position="exitPositionLots"
                 @set-lot-stoploss="setLotStoploss" @set-lot-target="setLotTarget"
                 @edit-lot-stoploss="editLotStoploss" @edit-lot-target="editLotTarget" @exit-lot="exitLot" />
 
@@ -527,7 +527,7 @@
                 @set-stoploss="(position, type) => setStoploss(position, type)" @remove-stoploss="removeStoploss"
                 @increase-stoploss="increaseStoploss" @decrease-stoploss="decreaseStoploss" @set-target="setTarget"
                 @remove-target="removeTarget" @increase-target="increaseTarget" @decrease-target="decreaseTarget"
-                @edit-stoploss="setStoplossPrice" @edit-target="setTargetPrice" @toggle-target-trail="toggleTargetTrail" @exit-position="closePosition"
+                @edit-stoploss="setStoplossPrice" @edit-target="setTargetPrice" @toggle-target-trail="toggleTargetTrail" @exit-position="exitPositionLots"
                 @set-lot-stoploss="setLotStoploss" @set-lot-target="setLotTarget"
                 @edit-lot-stoploss="editLotStoploss" @edit-lot-target="editLotTarget" @exit-lot="exitLot" />
 
@@ -690,7 +690,6 @@ import {
   flattradePositionsLastUpdatedAt, lastMarketDataAt, brokerStreamHealth,
   masterPercentChange, brokerMessage, systemNotices, riskRules, reconciliationRequired, riskSyncAvailable,
   reconciliationStatus,
-  lotRiskRules,
   positionLTPs,
 } from '@/stores/globalStore'
 
@@ -702,9 +701,9 @@ import { availableBrokers, brokerStatus } from '@/composables/useBrokerFunctions
 import { productTypes, getProductTypeValue, updateAvailableQuantities, orderTypes, displayOrderTypes, selectedLots, loadLots, updateSelectedQuantity, updateStrikesForExpiry } from '@/composables/useTradeConfiguration'
 
 // Order Management Composables
-import { closeAllPositions, cancelPendingOrders, closeSelectedPositions, closePosition } from '@/composables/useOrderManagement'
-import { syncLotLedger, checkLotProtectionTriggers } from '@/composables/useLotPositions'
-import { updateLotProtection, exitLot as submitLotExit } from '@/api/lots'
+import { closeAllPositions, cancelPendingOrders, closeSelectedPositions, closePositionLots } from '@/composables/useOrderManagement'
+import { syncLotLedger, checkLotProtectionTriggers, brokerLots, saveLotProtection, exitLotCount } from '@/composables/useLotPositions'
+import { exitLot as submitLotExit } from '@/api/lots'
 import { createPairOrderFlow } from '@/composables/usePairOrderFlow'
 
 // Risk Management Composables
@@ -892,54 +891,35 @@ watch([selectedBroker, brokerStatus], () => {
 
 let accountRefreshInterval;
 
-const setLotStoploss = (lot) => {
+const lotLevel = (lot, points, direction) => {
   const entry = Number(lot.entryAveragePrice)
-  const points = Number(stoplossValue.value)
-  if (!Number.isFinite(entry) || !Number.isFinite(points) || points <= 0) return
-  const sideSign = lot.side === 'BUY' ? 1 : -1
-  lotRiskRules.value = {
-    ...lotRiskRules.value,
-    [lot.lotId]: {
-      ...(lotRiskRules.value[lot.lotId] || {}),
-      stopLoss: Number((entry - sideSign * points).toFixed(2)),
-    },
+  const distance = Number(points)
+  if (!Number.isFinite(entry) || !Number.isFinite(distance) || distance <= 0) return null
+  return Number((entry + direction * (lot.side === 'BUY' ? 1 : -1) * distance).toFixed(2))
+}
+const setLotStoploss = (lot) => {
+  const stopLoss = lotLevel(lot, stoplossValue.value, -1)
+  if (stopLoss === null) {
+    toastMessage.value = 'Enter a valid predefined stop-loss in points.'
+    showToast.value = true
+    return
   }
-  void updateLotProtection(lot.lotId, {
-    stopLoss: Number((entry - sideSign * points).toFixed(2)),
-    protectionEnabled: true,
-  }).catch(() => {})
+  void saveLotProtection(lot.lotId, { stopLoss, protectionEnabled: true })
 }
 const setLotTarget = (lot) => {
-  const entry = Number(lot.entryAveragePrice)
-  const points = Number(targetValue.value)
-  if (!Number.isFinite(entry) || !Number.isFinite(points) || points <= 0) return
-  const sideSign = lot.side === 'BUY' ? 1 : -1
-  lotRiskRules.value = {
-    ...lotRiskRules.value,
-    [lot.lotId]: {
-      ...(lotRiskRules.value[lot.lotId] || {}),
-      target: Number((entry + sideSign * points).toFixed(2)),
-    },
+  const target = lotLevel(lot, targetValue.value, 1)
+  if (target === null) {
+    toastMessage.value = 'Enter a valid predefined target in points.'
+    showToast.value = true
+    return
   }
-  void updateLotProtection(lot.lotId, {
-    target: Number((entry + sideSign * points).toFixed(2)),
-    protectionEnabled: true,
-  }).catch(() => {})
+  void saveLotProtection(lot.lotId, { target, protectionEnabled: true })
 }
-const editLotStoploss = (lot, price) => {
-  lotRiskRules.value = {
-    ...lotRiskRules.value,
-    [lot.lotId]: { ...(lotRiskRules.value[lot.lotId] || {}), stopLoss: Number(price) },
-  }
-  void updateLotProtection(lot.lotId, { stopLoss: Number(price) }).catch(() => {})
-}
-const editLotTarget = (lot, price) => {
-  lotRiskRules.value = {
-    ...lotRiskRules.value,
-    [lot.lotId]: { ...(lotRiskRules.value[lot.lotId] || {}), target: Number(price) },
-  }
-  void updateLotProtection(lot.lotId, { target: Number(price) }).catch(() => {})
-}
+// A cleared field removes that level from the lot.
+const editLotStoploss = (lot, price) =>
+  void saveLotProtection(lot.lotId, { stopLoss: price == null ? null : Number(price) })
+const editLotTarget = (lot, price) =>
+  void saveLotProtection(lot.lotId, { target: price == null ? null : Number(price) })
 const exitLot = (lot) => {
   const ltp = Number(positionLTPs.value[lot.symbol])
   void submitLotExit(lot.lotId, Number.isFinite(ltp) && ltp > 0 ? ltp : null)
@@ -949,6 +929,10 @@ const exitLot = (lot) => {
       showToast.value = true
     })
 }
+const exitPositionLots = (position, lots) =>
+  brokerLots.value.some((lot) => lot.symbol === position.tsym)
+    ? exitLotCount(position, lots)
+    : closePositionLots(position, lots)
 
 // Re-validates the Flattrade session and reloads funds, orders and positions.
 const refreshAccount = async () => {

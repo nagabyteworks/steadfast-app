@@ -158,7 +158,6 @@ export const riskRules = ref<Record<string, RiskRule>>({})
 export const reconciliationRequired = ref<Record<string, ReconciliationRecord>>({})
 export const riskSyncAvailable = ref(false)
 export const reconciliationStatus = ref<ReconciliationStatus | null>(null)
-export const lotRiskRules = useLocalStorage<Record<string, BrokerRecord>>('lotRiskRules', {})
 
 // Trailing stop-loss and target trailing are alternatives. Target trailing needs both the
 // predefined stop-loss and target, so enabling it switches them on and disabling either

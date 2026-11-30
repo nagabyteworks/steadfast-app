@@ -13,7 +13,7 @@ import {
   riskRules,
   selectedBroker
 } from '@/stores/globalStore'
-import { expandedPositionSymbols } from '@/composables/useLotPositions'
+import { expandedPositionSymbols, brokerLots } from '@/composables/useLotPositions'
 
 const originalState = {
   positions: flatTradePositionBook.value,
@@ -99,4 +99,38 @@ it('offers the stop-loss and target add buttons for a position without a synced 
   const addButtons = wrapper.findAll('tbody tr:first-child button').filter((button) => button.text() === '➕')
 
   expect(addButtons).toHaveLength(2)
+})
+
+it('exits a chosen number of lots and keeps each lot\'s own stop-loss and target', async () => {
+  selectedBroker.value = { brokerName: 'Flattrade' }
+  flatTradePositionBook.value = [{
+    tsym: 'NIFTYCE', netqty: '150', netavgprc: '100', lp: '105',
+    exch: 'NFO', prd: 'M', rpnl: '0', ls: '75'
+  }]
+  riskRules.value = {}
+  const lot = (suffix, overrides = {}) => ({
+    lotId: `NIFTYCE:A1:${suffix}`, symbol: 'NIFTYCE', exchange: 'NFO', productType: 'M', side: 'long',
+    quantity: 75, remainingQuantity: 75, entryAveragePrice: 100, status: 'OPEN',
+    stopLoss: null, target: null, legacy: false, ...overrides
+  })
+  brokerLots.value = [lot('L1', { stopLoss: 90 }), lot('L2', { status: 'EXIT_PENDING' }), lot('L3', { target: 120 })]
+  expandedPositionSymbols.value = new Set(['NIFTYCE'])
+
+  const wrapper = mount(PositionsTableComponent, {
+    props: { positions: flatTradePositionBook.value, selectedBroker: selectedBroker.value }
+  })
+  const input = wrapper.find('input[title="Lots to exit"]')
+  expect(input.attributes('max')).toBe('2')
+
+  await input.setValue('1')
+  await wrapper.find('button[title="Exit 1 lot(s)"]').trigger('click')
+  expect(wrapper.emitted('exit-position')[0][1]).toBe(1)
+
+  const lotRows = wrapper.findAll('.lot-position-row')
+  expect(lotRows).toHaveLength(3)
+  expect(lotRows[0].text()).toContain('90')
+  expect(lotRows[0].text()).toContain('Set Target')
+  expect(lotRows[1].text()).toContain('Exiting')
+  expect(lotRows[2].text()).toContain('Set SL')
+  brokerLots.value = []
 })

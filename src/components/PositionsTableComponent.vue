@@ -151,11 +151,20 @@
                             :class="position.calculatedUrmtom > 0 ? 'text-success' : position.calculatedUrmtom < 0 ? 'text-danger' : null">
                             {{ position.calculatedUrmtom != null ? formatPrice(position.calculatedUrmtom) : '-' }}
                         </td>
-                        <td>
-                            <button v-if="position.netqty != 0" class="btn btn-outline-danger btn-xs" title="Exit position"
-                                @click="$emit('exit-position', position)">
-                                Exit ✖
-                            </button>
+                        <td style="white-space: nowrap;">
+                            <template v-if="position.netqty != 0">
+                                <input v-if="exitableLots(position) > 1" type="number" min="1"
+                                    :max="exitableLots(position)" :value="lotsToExit(position)"
+                                    class="form-control form-control-sm d-inline-block me-1 py-0 px-1 exit-lots-input"
+                                    :aria-label="'Lots to exit for ' + position.tsym" title="Lots to exit"
+                                    @change="setLotsToExit(position, $event)" />
+                                <button class="btn btn-outline-danger btn-xs"
+                                    :title="'Exit ' + lotsToExit(position) + ' lot(s)'"
+                                    :disabled="exitableLots(position) < 1"
+                                    @click="$emit('exit-position', position, lotsToExit(position))">
+                                    Exit ✖
+                                </button>
+                            </template>
                         </td>
                     </tr>
                     <tr v-for="lot in (expandedPositionSymbols.has(position.tsym) ? lotPositionsFor(position) : [])"
@@ -163,26 +172,31 @@
                         class="lot-position-row">
                         <td></td>
                         <td class="ps-4">
-                            {{ lot.legacy ? 'Legacy aggregated lot' : 'Lot ' + lotNumber(lot, position) }}
+                            {{ lot.legacy ? 'Carried-forward lot' : 'Lot ' + lotNumber(lot, position) }}
                             <small v-if="lot.entryOrderId" class="d-block text-secondary">{{ lot.entryOrderId }}</small>
                         </td>
                         <td :class="lot.remainingQuantity > 0 ? 'text-success' : 'text-secondary'">{{ lot.remainingQuantity }}</td>
                         <td :class="{ 'text-success': lot.side === 'BUY', 'text-danger': lot.side === 'SELL' }">{{ lot.side }}</td>
                         <td>
-                            <button v-if="lotRiskRules[lot.lotId]?.stopLoss == null"
-                                class="btn btn-outline btn-xs" @click="$emit('set-lot-stoploss', lot)">Set SL</button>
-                            <EditableRiskValue v-else :value="lotRiskRules[lot.lotId].stopLoss"
-                                @commit="(price) => $emit('edit-lot-stoploss', lot, price)" />
-                            <button v-if="lotRiskRules[lot.lotId]?.trailingStopLoss != null"
-                                class="btn btn-outline btn-xs ms-1"
-                                @click="$emit('edit-lot-stoploss', lot, lotRiskRules[lot.lotId].trailingStopLoss)">TSL</button>
+                            <template v-if="lot.remainingQuantity > 0">
+                                <button v-if="lot.stopLoss == null"
+                                    class="btn btn-outline btn-xs" :disabled="!isLotExitable(lot)"
+                                    @click="$emit('set-lot-stoploss', lot)">Set SL</button>
+                                <EditableRiskValue v-else :value="lot.stopLoss"
+                                    @commit="(price) => $emit('edit-lot-stoploss', lot, price)" />
+                            </template>
+                            <span v-else>-</span>
                         </td>
                         <td>{{ formatPrice(positionLTPs[position.tsym] ?? position.lp) }}</td>
                         <td>
-                            <button v-if="lotRiskRules[lot.lotId]?.target == null"
-                                class="btn btn-outline btn-xs" @click="$emit('set-lot-target', lot)">Set Target</button>
-                            <EditableRiskValue v-else :value="lotRiskRules[lot.lotId].target"
-                                @commit="(price) => $emit('edit-lot-target', lot, price)" />
+                            <template v-if="lot.remainingQuantity > 0">
+                                <button v-if="lot.target == null"
+                                    class="btn btn-outline btn-xs" :disabled="!isLotExitable(lot)"
+                                    @click="$emit('set-lot-target', lot)">Set Target</button>
+                                <EditableRiskValue v-else :value="lot.target" bgClass="bg-success text-white"
+                                    @commit="(price) => $emit('edit-lot-target', lot, price)" />
+                            </template>
+                            <span v-else>-</span>
                         </td>
                         <td>{{ formatProductType(position.prd) }}</td>
                         <td>{{ formatPrice(lot.entryAveragePrice) }}</td>
@@ -190,11 +204,12 @@
                         <td :class="lot.realizedPnl > 0 ? 'text-success' : lot.realizedPnl < 0 ? 'text-danger' : null">{{ formatPrice(lot.realizedPnl) }}</td>
                         <td :class="lot.unrealizedPnl > 0 ? 'text-success' : lot.unrealizedPnl < 0 ? 'text-danger' : null">{{ formatPrice(lot.unrealizedPnl) }}</td>
                         <td>
-                            <button v-if="lot.remainingQuantity > 0"
+                            <button v-if="isLotExitable(lot)"
                                 class="btn btn-outline-danger btn-xs"
                                 @click="$emit('exit-lot', lot)">
                                 Exit Lot
                             </button>
+                            <small v-else-if="lot.remainingQuantity > 0" class="text-warning">Exiting…</small>
                         </td>
                     </tr>
                     </template>
@@ -261,7 +276,7 @@
                     <div v-for="lot in lotPositionsFor(position)" :key="lot.lotId"
                         class="lot-mobile-row rounded px-2 py-2 mb-1">
                         <div class="d-flex justify-content-between">
-                            <strong>{{ lot.legacy ? 'Legacy aggregated lot' : 'Lot ' + lotNumber(lot, position) }}</strong>
+                            <strong>{{ lot.legacy ? 'Carried-forward lot' : 'Lot ' + lotNumber(lot, position) }}</strong>
                             <span :class="lot.remainingQuantity > 0 ? 'text-success' : 'text-secondary'">
                                 Qty {{ lot.remainingQuantity }}
                             </span>
@@ -275,17 +290,18 @@
                         </div>
                         <div v-if="lot.remainingQuantity > 0" class="d-flex gap-1 mt-2">
                             <button class="btn btn-outline btn-xs"
-                                v-if="lotRiskRules[lot.lotId]?.stopLoss == null"
+                                v-if="lot.stopLoss == null" :disabled="!isLotExitable(lot)"
                                 @click="$emit('set-lot-stoploss', lot)">Set SL</button>
-                            <EditableRiskValue v-else :value="lotRiskRules[lot.lotId].stopLoss"
+                            <EditableRiskValue v-else :value="lot.stopLoss"
                                 @commit="(price) => $emit('edit-lot-stoploss', lot, price)" />
                             <button class="btn btn-outline btn-xs"
-                                v-if="lotRiskRules[lot.lotId]?.target == null"
+                                v-if="lot.target == null" :disabled="!isLotExitable(lot)"
                                 @click="$emit('set-lot-target', lot)">Set Target</button>
-                            <EditableRiskValue v-else :value="lotRiskRules[lot.lotId].target"
+                            <EditableRiskValue v-else :value="lot.target" bgClass="bg-success text-white"
                                 @commit="(price) => $emit('edit-lot-target', lot, price)" />
-                            <button class="btn btn-outline-danger btn-xs ms-auto"
+                            <button v-if="isLotExitable(lot)" class="btn btn-outline-danger btn-xs ms-auto"
                                 @click="$emit('exit-lot', lot)">Exit Lot</button>
+                            <small v-else class="text-warning ms-auto">Exiting…</small>
                         </div>
                     </div>
                 </div>
@@ -344,7 +360,13 @@
                         @click="$emit('remove-target', position)">
                         Remove Target
                     </button>
-                    <button class="btn btn-danger btn-sm ms-auto" @click="$emit('exit-position', position)">
+                    <input v-if="exitableLots(position) > 1" type="number" min="1"
+                        :max="exitableLots(position)" :value="lotsToExit(position)"
+                        class="form-control form-control-sm ms-auto exit-lots-input"
+                        :aria-label="'Lots to exit for ' + position.tsym" @change="setLotsToExit(position, $event)" />
+                    <button class="btn btn-danger btn-sm" :class="{ 'ms-auto': exitableLots(position) <= 1 }"
+                        :disabled="exitableLots(position) < 1"
+                        @click="$emit('exit-position', position, lotsToExit(position))">
                         Exit ✖
                     </button>
                 </div>
@@ -359,7 +381,7 @@
 <script setup lang="ts">
 import type { BrokerAccount, BrokerPosition } from '@/types/domain'
 import { positionsWithCalculatedProfit } from '@/composables/usePnlCalculations';
-import { computed, type Ref } from 'vue';
+import { computed, reactive, type Ref } from 'vue';
 
 const props = defineProps<{
     selectedBroker: BrokerAccount;
@@ -395,7 +417,7 @@ import { formatTradingSymbol, formatPrice } from '@/composables/useFormatters';
 // Global State
 import {
     positionLTPs, stoplosses as stoplossMirror, targets as targetMirror,
-    trailingStoplosses as trailingStoplossMirror, riskRules, lotRiskRules
+    trailingStoplosses as trailingStoplossMirror, riskRules
 } from '@/stores/globalStore'
 import EditableRiskValue from './EditableRiskValue.vue'
 
@@ -406,7 +428,9 @@ const withNullDefault = (mirror: Ref<Record<string, number | null>>) =>
 const stoplosses = withNullDefault(stoplossMirror)
 const targets = withNullDefault(targetMirror)
 const trailingStoplosses = withNullDefault(trailingStoplossMirror)
-import { lotPositionsBySymbol, expandedPositionSymbols, toggleExpandedPosition } from '@/composables/useLotPositions'
+import {
+    lotPositionsBySymbol, expandedPositionSymbols, toggleExpandedPosition, exitableLotCount, isLotExitable
+} from '@/composables/useLotPositions'
 const targetTrailing = computed(() =>
     Object.fromEntries(Object.entries(riskRules.value).map(([tsym, rule]) => [tsym, rule.status === 'armed' && rule.mode === 'target_trail'])))
 
@@ -472,6 +496,19 @@ function handleCheckboxChange(event, tsym) {
     return updatedSet;
 }
 
+// Lots the user asked to exit per position; defaults to every exitable lot.
+const requestedLots = reactive<Record<string, number>>({})
+const exitableLots = (position) => exitableLotCount(position)
+const lotsToExit = (position) => {
+    const max = exitableLots(position)
+    const requested = Number(requestedLots[position.tsym] ?? max)
+    return Math.min(Math.max(1, Number.isFinite(requested) ? Math.floor(requested) : max), Math.max(1, max))
+}
+const setLotsToExit = (position, event) => {
+    requestedLots[position.tsym] = Number(event.target.value)
+    event.target.value = String(lotsToExit(position))
+}
+
 const lotPositionsFor = (position) => lotPositionsBySymbol.value[position.tsym] || []
 const lotNumber = (lot, position) => {
     const lots = lotPositionsFor(position)
@@ -492,6 +529,10 @@ const lotNumber = (lot, position) => {
 
 .lot-position-row td {
     border-top: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.exit-lots-input {
+    width: 3.5rem;
 }
 
 .lot-expand-toggle {

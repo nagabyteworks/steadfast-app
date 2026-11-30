@@ -386,6 +386,15 @@ export const closePosition = async (position) => {
   console.log(`[exit] closing ${position.tsym} qty=${netqty}`)
   return placeOrderForPosition(netqty > 0 ? 'S' : 'B', position.tsym.includes('C') ? 'CALL' : 'PUT', position)
 }
+// Exits a whole number of contract lots, never more than the open quantity.
+export const closePositionLots = async (position, lots) => {
+  const netqty = Number(position.netqty)
+  if (!netqty) return
+  const lotSize = Number(position.ls)
+  const quantity = lotSize > 0 ? Math.min(Math.abs(netqty), lots * lotSize) : Math.abs(netqty)
+  return placeOrderForPosition(netqty > 0 ? 'S' : 'B', position.tsym.includes('C') ? 'CALL' : 'PUT',
+    { ...position, netqty: String(Math.sign(netqty) * quantity) })
+}
 export const closeAllPositions = async () => {
   try {
     let positionsClosed = false
