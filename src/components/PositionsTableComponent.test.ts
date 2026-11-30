@@ -84,3 +84,19 @@ it('expands an aggregated position into independent lot rows', async () => {
   expect(wrapper.text()).not.toContain('Lot 1')
   expect(wrapper.findAll('.lot-position-row')).toHaveLength(0)
 })
+
+it('offers the stop-loss and target add buttons for a position without a synced mirror entry', () => {
+  selectedBroker.value = { brokerName: 'Flattrade' }
+  flatTradePositionBook.value = [{
+    tsym: 'NIFTYNEWCE', netqty: '75', netavgprc: '100', lp: '105',
+    exch: 'NFO', prd: 'M', rpnl: '0'
+  }]
+  riskRules.value = {}
+
+  const wrapper = mount(PositionsTableComponent, {
+    props: { positions: flatTradePositionBook.value, selectedBroker: selectedBroker.value }
+  })
+  const addButtons = wrapper.findAll('tbody tr:first-child button').filter((button) => button.text() === '➕')
+
+  expect(addButtons).toHaveLength(2)
+})

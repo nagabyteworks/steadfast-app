@@ -146,9 +146,6 @@
                 {{ useUiTriggers ? 'This tab (UI)' : 'Server' }}
               </label>
             </div>
-            <small class="text-muted">
-              UI monitoring needs this tab open and fresh quotes; changing this switches armed rules too.
-            </small>
           </div>
 
           <!-- 1 Click Keys -->
@@ -483,14 +480,21 @@
         <div class="d-flex justify-content-between align-items-center col-12 col-md-6 order-1 order-md-2 my-3 my-md-0">
           <b>
             <span>
-              Total Buy Value: <span class="text-success">₹ {{ totalBuyValue.toFixed(2) }}</span>
+              Total Buy Value: <span class="text-success">₹ {{ formatPrice(totalBuyValue) }}</span>
             </span>
             <span class="ms-md-4 d-none d-md-inline">
-              Total Sell Value: <span class="text-danger">₹ {{ totalSellValue.toFixed(2) }}</span>
+              Total Sell Value: <span class="text-danger">₹ {{ formatPrice(totalSellValue) }}</span>
+              <span class="ms-md-4">
+                Net P&amp;L:
+                <span :class="netPnl > 0 ? 'text-success' : netPnl < 0 ? 'text-danger' : null">₹ {{ formatPrice(netPnl) }}</span>
+              </span>
             </span>
             <span class="d-md-none">
               <br>
-              Total Sell Value: <span class="text-danger">₹ {{ totalSellValue.toFixed(2) }}</span>
+              Total Sell Value: <span class="text-danger">₹ {{ formatPrice(totalSellValue) }}</span>
+              <br>
+              Net P&amp;L:
+              <span :class="netPnl > 0 ? 'text-success' : netPnl < 0 ? 'text-danger' : null">₹ {{ formatPrice(netPnl) }}</span>
             </span>
           </b>
         </div>

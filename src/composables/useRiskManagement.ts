@@ -246,7 +246,7 @@ export const setStoploss = (position, type) => {
   }
 
   if (!enableStoploss.value) {
-    console.log('Stoploss is disabled.')
+    notify('Enable the predefined stop-loss to add one.')
     return false
   }
   if (!Number.isFinite(positionQuantity(position)) || positionQuantity(position) === 0) {
@@ -256,6 +256,7 @@ export const setStoploss = (position, type) => {
   const points = parseFloat(String(stoplossValue.value))
   if (!Number.isFinite(points) || !(points > 0)) {
     console.error(`Invalid stoploss value for ${position.tsym}`)
+    notify('Enter a valid predefined stop-loss in points.')
     return false
   }
 
@@ -285,7 +286,7 @@ export const decreaseStoploss = (position) => {
 
 export const setTarget = (position) => {
   if (!enableTarget.value) {
-    console.log('Target is disabled.')
+    notify('Enable the predefined target to add one.')
     return false
   }
   if (!Number.isFinite(positionQuantity(position)) || positionQuantity(position) === 0) {
@@ -295,6 +296,7 @@ export const setTarget = (position) => {
   const points = parseFloat(String(targetValue.value))
   if (!Number.isFinite(points) || !(points > 0)) {
     console.error(`Invalid target value for ${position.tsym}`)
+    notify('Enter a valid predefined target in points.')
     return false
   }
   const trailPoints = parseFloat(String(targetTrailValue.value))

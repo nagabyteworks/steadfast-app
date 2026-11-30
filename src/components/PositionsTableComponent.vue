@@ -103,10 +103,6 @@
                         <td style="width: 80px;"
                             :class="{ 'text-success': parseFloat(String(positionLTPs[position.tsym])) > parseFloat(String(position.totbuyavgprc)), 'text-danger': parseFloat(String(positionLTPs[position.tsym])) < parseFloat(String(position.totbuyavgprc)) }">
                             {{ formatPrice(positionLTPs[position.tsym] ?? position.lp) }}
-                            <div v-if="positionPercentChanges[position.tsym] !== undefined" class="small"
-                                :class="positionPercentChanges[position.tsym] >= 0 ? 'text-success' : 'text-danger'">
-                                {{ formatPercent(positionPercentChanges[position.tsym]) }}
-                            </div>
                         </td>
                         <td v-if="position.netqty != 0">
                             <!-- TG -->
@@ -247,9 +243,7 @@
                         <small>Qty: {{ position.netqty }}</small>
                     </div>
                     <div>
-                        <small>LTP: {{ formatPrice(positionLTPs[position.tsym] ?? position.lp) }}
-                            <span v-if="positionPercentChanges[position.tsym] !== undefined"
-                                :class="positionPercentChanges[position.tsym] >= 0 ? 'text-success' : 'text-danger'">({{ formatPercent(positionPercentChanges[position.tsym]) }})</span></small>
+                        <small>LTP: {{ formatPrice(positionLTPs[position.tsym] ?? position.lp) }}</small>
                     </div>
                 </div>
 
@@ -364,9 +358,8 @@
 
 <script setup lang="ts">
 import type { BrokerAccount, BrokerPosition } from '@/types/domain'
-const formatPercent = (value: number) => `${value >= 0 ? '+' : ''}${value.toFixed(2)}%`
 import { positionsWithCalculatedProfit } from '@/composables/usePnlCalculations';
-import { computed } from 'vue';
+import { computed, type Ref } from 'vue';
 
 const props = defineProps<{
     selectedBroker: BrokerAccount;
@@ -400,8 +393,19 @@ defineEmits([
 import { formatTradingSymbol, formatPrice } from '@/composables/useFormatters';
 
 // Global State
-import { positionLTPs, positionPercentChanges, stoplosses, targets, trailingStoplosses, riskRules, lotRiskRules } from '@/stores/globalStore'
+import {
+    positionLTPs, stoplosses as stoplossMirror, targets as targetMirror,
+    trailingStoplosses as trailingStoplossMirror, riskRules, lotRiskRules
+} from '@/stores/globalStore'
 import EditableRiskValue from './EditableRiskValue.vue'
+
+// The mirrors only get an entry for a symbol on the next rule sync, so a freshly opened position
+// reads as undefined. Treat that as "no level" so the add buttons show up immediately.
+const withNullDefault = (mirror: Ref<Record<string, number | null>>) =>
+    computed(() => new Proxy(mirror.value, { get: (levels, tsym: string) => levels[tsym] ?? null }))
+const stoplosses = withNullDefault(stoplossMirror)
+const targets = withNullDefault(targetMirror)
+const trailingStoplosses = withNullDefault(trailingStoplossMirror)
 import { lotPositionsBySymbol, expandedPositionSymbols, toggleExpandedPosition } from '@/composables/useLotPositions'
 const targetTrailing = computed(() =>
     Object.fromEntries(Object.entries(riskRules.value).map(([tsym, rule]) => [tsym, rule.status === 'armed' && rule.mode === 'target_trail'])))
