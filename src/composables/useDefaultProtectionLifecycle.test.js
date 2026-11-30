@@ -11,7 +11,7 @@ vi.mock('@/api/riskRules', () => ({
   createRiskRule: vi.fn(async (tsym, body) => ({ ...body, tsym, status: 'armed', rev: 1 })),
   createDefaultRiskRule: vi.fn(async (tsym, settings) => {
     const { flatTradeBook, flatTradePositionBook, riskRules } = await import('@/stores/globalStore')
-    const { reconstructOpeningFill } = await import('../../../steadfast-api/positionLifecycle.js')
+    const { reconstructOpeningFill } = await import('../../../steadfast-api/src/domain/positionLifecycle.ts')
     const position = flatTradePositionBook.value.find((item) => item.tsym === tsym)
     const relevant = flatTradeBook.value.filter((item) => item.tsym === tsym && item.prd === position.prd && item.exch === position.exch)
     const total = (side) => relevant.filter((item) => item.trantype === side).reduce((sum, item) => sum + Number(item.flqty), 0)
