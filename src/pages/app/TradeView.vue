@@ -125,7 +125,7 @@
           </div>
 
           <div class="col-6 col-md-4 col-lg-2 mt-md-1 mt-lg-2">
-            <label for="enableTargetTrail" class="form-label mb-0 small">Target Trailing</label>
+            <label for="enableTargetTrail" class="form-label mb-0 small">Target Trailing (new entries)</label>
             <div class="input-group input-group-sm mb-3">
               <div class="input-group-text">
                 <input class="form-check-input mt-0" type="checkbox" id="enableTargetTrail"
@@ -140,7 +140,7 @@
 
           <div v-if="isServerManaged" class="col-12 col-md-4 col-lg-3 mt-md-1 mt-lg-2">
             <label for="useUiTriggers" class="form-label mb-0 small"
-              title="Where stop-loss, target, trailing stop-loss, target trailing and lot levels are watched. A browser monitor needs this tab open with fresh quotes.">SL / Target / Trailing / Lots Monitor</label>
+              title="Where virtual levels are watched. Broker stop orders do not need this tab to remain open.">Virtual SL / Target Monitor</label>
             <div class="form-check form-switch">
               <input class="form-check-input" type="checkbox" id="useUiTriggers" v-model="useUiTriggers" />
               <label class="form-check-label small" for="useUiTriggers">
@@ -516,9 +516,9 @@
                 @set-stoploss="(position, type) => setStoploss(position, type)" @remove-stoploss="removeStoploss"
                 @increase-stoploss="increaseStoploss" @decrease-stoploss="decreaseStoploss" @set-target="setTarget"
                 @remove-target="removeTarget" @increase-target="increaseTarget" @decrease-target="decreaseTarget"
-                @edit-stoploss="setStoplossPrice" @edit-target="setTargetPrice" @toggle-target-trail="toggleTargetTrail" @exit-position="exitPositionLots"
+                @edit-stoploss="setStoplossPrice" @edit-target="setTargetPrice" @exit-position="closePositionLots"
                 @set-lot-stoploss="setLotStoploss" @set-lot-target="setLotTarget"
-                @edit-lot-stoploss="editLotStoploss" @edit-lot-target="editLotTarget" @exit-lot="exitLot" />
+                @edit-lot-stoploss="editLotStoploss" @edit-lot-target="editLotTarget" @exit-lot="exitSingleLot" />
 
               <!-- Shoonya Positions -->
               <PositionsTableComponent v-if="activeFetchFunction === 'fetchShoonyaPositions'"
@@ -528,12 +528,13 @@
                 @set-stoploss="(position, type) => setStoploss(position, type)" @remove-stoploss="removeStoploss"
                 @increase-stoploss="increaseStoploss" @decrease-stoploss="decreaseStoploss" @set-target="setTarget"
                 @remove-target="removeTarget" @increase-target="increaseTarget" @decrease-target="decreaseTarget"
-                @edit-stoploss="setStoplossPrice" @edit-target="setTargetPrice" @toggle-target-trail="toggleTargetTrail" @exit-position="exitPositionLots"
+                @edit-stoploss="setStoplossPrice" @edit-target="setTargetPrice" @exit-position="closePositionLots"
                 @set-lot-stoploss="setLotStoploss" @set-lot-target="setLotTarget"
-                @edit-lot-stoploss="editLotStoploss" @edit-lot-target="editLotTarget" @exit-lot="exitLot" />
+                @edit-lot-stoploss="editLotStoploss" @edit-lot-target="editLotTarget" @exit-lot="exitSingleLot" />
 
               <p class="text-warning my-2" role="alert">
-                Stop-loss and target rules are virtual, not protective orders at the exchange.
+                Target trailing uses broker stop orders. Check each scope’s reported state and order ID; an order is not a guaranteed fill.
+                Other stop-loss and target levels are virtual.
                 {{ useUiTriggers ? 'UI monitoring requires this tab to remain open and receive fresh prices.' : 'Server monitoring continues when this page is closed.' }}
                 Monitoring or exits can fail if the monitor, market-data feed, network or broker is unavailable.
                 Broker order status is synchronized automatically; ACTION REQUIRED appears if recovery cannot safely confirm the state.
@@ -691,7 +692,6 @@ import {
   flattradePositionsLastUpdatedAt, lastMarketDataAt, brokerStreamHealth,
   masterPercentChange, brokerMessage, systemNotices, riskRules, reconciliationRequired, riskSyncAvailable,
   reconciliationStatus,
-  positionLTPs,
 } from '@/stores/globalStore'
 
 
@@ -703,13 +703,12 @@ import { productTypes, getProductTypeValue, updateAvailableQuantities, orderType
 
 // Order Management Composables
 import { closeAllPositions, cancelPendingOrders, closeSelectedPositions, closePositionLots } from '@/composables/useOrderManagement'
-import { syncLotLedger, checkLotProtectionTriggers, brokerLots, saveLotProtection, exitLotCount } from '@/composables/useLotPositions'
-import { exitLot as submitLotExit } from '@/api/lots'
+import { syncLotLedger, checkLotProtectionTriggers, saveLotProtection, exitSingleLot } from '@/composables/useLotPositions'
 import { createPairOrderFlow } from '@/composables/usePairOrderFlow'
 import { isAutoRefreshWindow } from '@/composables/useRefreshWindow'
 
 // Risk Management Composables
-import { checkStoplossesAndTargets, getPositionRiskStatus, setStoploss, removeStoploss, increaseStoploss, decreaseStoploss, setTarget, removeTarget, increaseTarget, decreaseTarget, setStoplossPrice, setTargetPrice, toggleTargetTrail, syncRiskRules, currentMonitor } from '@/composables/useRiskManagement'
+import { checkStoplossesAndTargets, getPositionRiskStatus, setStoploss, removeStoploss, increaseStoploss, decreaseStoploss, setTarget, removeTarget, increaseTarget, decreaseTarget, setStoplossPrice, setTargetPrice, syncRiskRules, currentMonitor } from '@/composables/useRiskManagement'
 import { checkUiRiskTriggers } from '@/composables/useUiRiskTriggers'
 
 // Keyboard Shortcuts Composables
@@ -781,7 +780,7 @@ const bothOrdersBusy = ref(false);
 const lotsText = '1 to 10 contract lots';
 const serverManagedNotice = computed(() =>
   `Server-managed orders place live NSE/BSE index derivatives trades (${lotsText} each). `
-  + `Virtual stop-loss and target rules are monitored by the ${useUiTriggers.value ? 'browser UI' : 'server'}, not the exchange. `
+  + `Target trailing uses broker stops. Other levels are virtual and monitored by the ${useUiTriggers.value ? 'browser UI' : 'server'}. `
   + 'If protection toggles are off, entries have no automatic stop-loss or target. No daily loss limit is configured. '
   + 'Triggered exits place live limit orders. Broker order status is synchronized automatically.')
 const streamNotice = computed(() =>
@@ -922,20 +921,6 @@ const editLotStoploss = (lot, price) =>
   void saveLotProtection(lot.lotId, { stopLoss: price == null ? null : Number(price) })
 const editLotTarget = (lot, price) =>
   void saveLotProtection(lot.lotId, { target: price == null ? null : Number(price) })
-const exitLot = (lot) => {
-  const ltp = Number(positionLTPs.value[lot.symbol])
-  void submitLotExit(lot.lotId, Number.isFinite(ltp) && ltp > 0 ? ltp : null)
-    .then(async () => { await syncLotLedger() })
-    .catch((error) => {
-      toastMessage.value = error.response?.data?.message || 'Unable to exit the lot'
-      showToast.value = true
-    })
-}
-const exitPositionLots = (position, lots) =>
-  brokerLots.value.some((lot) => lot.symbol === position.tsym)
-    ? exitLotCount(position, lots)
-    : closePositionLots(position, lots)
-
 // Re-validates the Flattrade session and reloads funds, orders and positions.
 const refreshAccount = async () => {
   if (accountRefreshing.value) return;

@@ -5,13 +5,14 @@
             <thead>
                 <tr>
                     <th scope="col">Select</th>
+                    <th scope="col">Lot-wise</th>
                     <th scope="col">Symbol</th>
                     <th scope="col">Qty</th>
                     <th scope="col">Side</th>
                     <th scope="col" style="width: 1%;">TSL / SL</th>
                     <th scope="col">LTP</th>
                     <th scope="col" style="width: 1%;">Target</th>
-                    <th scope="col">Type</th>
+                    <th scope="col">Target trailing</th>
                     <th scope="col">B.Avg</th>
                     <th scope="col">S.Avg</th>
                     <th scope="col">Realized</th>
@@ -41,6 +42,12 @@
                             </label>
                         </td>
                         <td>
+                            <button v-if="managed && position.netqty != 0" type="button" class="btn btn-outline-secondary btn-xs"
+                                aria-label="Lot-wise" :aria-pressed="lotWiseSymbols.has(position.tsym)"
+                                :disabled="modeLocked(position.tsym)" :title="modeTitle(position.tsym)"
+                                @click="changeLotWise(position.tsym)">{{ lotWiseSymbols.has(position.tsym) ? 'On' : 'Off' }}</button>
+                        </td>
+                        <td>
                             {{ formatTradingSymbol(position.tsym) }}
                         </td>
                         <td :class="[
@@ -52,7 +59,8 @@
                         </td>
                         <td :class="{ 'text-success': Number(position.netqty) > 0, 'text-danger': Number(position.netqty) < 0 }">
                             {{ Number(position.netqty) > 0 ? 'BUY' : Number(position.netqty) < 0 ? 'SELL' : '-' }} </td>
-                        <td v-if="position.netqty != 0">
+                        <td v-if="managed && ownsParent(position.tsym)"><BrokerStopLevel :symbol="position.tsym" field="trigger" /></td>
+                        <td v-else-if="position.netqty != 0">
                             <!-- SL & TSL -->
                             <div class="row" style="height: 24px;">
                                 <div class="col-12" v-if="trailingStoplosses[position.tsym] !== null">
@@ -104,7 +112,8 @@
                             :class="{ 'text-success': parseFloat(String(positionLTPs[position.tsym])) > parseFloat(String(position.totbuyavgprc)), 'text-danger': parseFloat(String(positionLTPs[position.tsym])) < parseFloat(String(position.totbuyavgprc)) }">
                             {{ formatPrice(positionLTPs[position.tsym] ?? position.lp) }}
                         </td>
-                        <td v-if="position.netqty != 0">
+                        <td v-if="managed && ownsParent(position.tsym)"><BrokerStopLevel :symbol="position.tsym" field="target" /></td>
+                        <td v-else-if="position.netqty != 0">
                             <!-- TG -->
                             <div class="row" style="height: 24px;">
                                 <div class="col-12" v-if="targets[position.tsym] !== null">
@@ -129,19 +138,13 @@
                                     ➕
                                 </button>
                                 <button class="btn btn-outline btn-xs" v-if="targets[position.tsym] !== null"
-                                    :class="{ active: targetTrailing[position.tsym] }" title="Trailing target"
-                                    :disabled="trailingStoplosses[position.tsym] !== null"
-                                    @click="$emit('toggle-target-trail', position)">
-                                    T
-                                </button>
-                                <button class="btn btn-outline btn-xs" v-if="targets[position.tsym] !== null"
                                     @click="$emit('remove-target', position)">
                                     ❌
                                 </button>
                             </div>
                         </td>
                         <td v-else>-</td>
-                        <td>{{ formatProductType(position.prd) }}</td>
+                        <td><BrokerTrailControl v-if="managed && position.netqty != 0" :symbol="position.tsym" /></td>
                         <td>{{ formatPrice(position.totbuyavgprc) }}</td>
                         <td>{{ formatPrice(position.totsellavgprc) }}</td>
                         <td :class="position.rpnl > 0 ? 'text-success' : position.rpnl < 0 ? 'text-danger' : null">
@@ -161,7 +164,7 @@
                                 <button class="btn btn-outline-danger btn-xs"
                                     :title="'Exit ' + lotsToExit(position) + ' lot(s)'"
                                     :disabled="exitableLots(position) < 1"
-                                    @click="$emit('exit-position', position, lotsToExit(position))">
+                                    @click="$emit('exit-position', position, requestedCount(position))">
                                     Exit ✖
                                 </button>
                             </template>
@@ -171,6 +174,7 @@
                         :key="lot.lotId"
                         class="lot-position-row">
                         <td></td>
+                        <td></td>
                         <td class="ps-4">
                             {{ lot.legacy ? 'Carried-forward lot' : 'Lot ' + lotNumber(lot, position) }}
                             <small v-if="lot.entryOrderId" class="d-block text-secondary">{{ lot.entryOrderId }}</small>
@@ -178,7 +182,8 @@
                         <td :class="lot.remainingQuantity > 0 ? 'text-success' : 'text-secondary'">{{ lot.remainingQuantity }}</td>
                         <td :class="{ 'text-success': lot.side === 'BUY', 'text-danger': lot.side === 'SELL' }">{{ lot.side }}</td>
                         <td>
-                            <template v-if="lot.remainingQuantity > 0">
+                            <BrokerStopLevel v-if="managed && ownsLot(position.tsym, lot.lotId)" :symbol="position.tsym" :lot-id="lot.lotId" field="trigger" />
+                            <template v-else-if="lot.remainingQuantity > 0">
                                 <button v-if="lot.stopLoss == null"
                                     class="btn btn-outline btn-xs" :disabled="!isLotExitable(lot)"
                                     @click="$emit('set-lot-stoploss', lot)">Set SL</button>
@@ -191,7 +196,8 @@
                         </td>
                         <td>{{ formatPrice(positionLTPs[position.tsym] ?? position.lp) }}</td>
                         <td>
-                            <template v-if="lot.remainingQuantity > 0">
+                            <BrokerStopLevel v-if="managed && ownsLot(position.tsym, lot.lotId)" :symbol="position.tsym" :lot-id="lot.lotId" field="target" />
+                            <template v-else-if="lot.remainingQuantity > 0">
                                 <button v-if="lot.target == null"
                                     class="btn btn-outline btn-xs" :disabled="!isLotExitable(lot)"
                                     @click="$emit('set-lot-target', lot)">Set Target</button>
@@ -202,7 +208,8 @@
                             </template>
                             <span v-else>-</span>
                         </td>
-                        <td>{{ formatProductType(position.prd) }}</td>
+                        <td><BrokerTrailControl v-if="managed && lotWiseSymbols.has(position.tsym) && lot.remainingQuantity > 0"
+                            :symbol="position.tsym" :lot="lot" /></td>
                         <td>{{ formatPrice(lot.entryAveragePrice) }}</td>
                         <td>{{ formatPrice(lot.exitAveragePrice) }}</td>
                         <td :class="lot.realizedPnl > 0 ? 'text-success' : lot.realizedPnl < 0 ? 'text-danger' : null">{{ formatPrice(lot.realizedPnl) }}</td>
@@ -260,6 +267,11 @@
                 <div class="d-flex justify-content-between align-items-center mb-2">
                     <div>
                         <small>Qty: {{ position.netqty }}</small>
+                        <button v-if="managed && position.netqty != 0" type="button" class="btn btn-outline-secondary btn-xs ms-2"
+                            aria-label="Lot-wise" :aria-pressed="lotWiseSymbols.has(position.tsym)" :disabled="modeLocked(position.tsym)"
+                            :title="modeTitle(position.tsym)" @click="changeLotWise(position.tsym)">
+                            Lot-wise: {{ lotWiseSymbols.has(position.tsym) ? 'On' : 'Off' }}
+                        </button>
                     </div>
                     <div>
                         <small>LTP: {{ formatPrice(positionLTPs[position.tsym] ?? position.lp) }}</small>
@@ -267,7 +279,6 @@
                 </div>
 
                 <div class="d-flex flex-wrap justify-content-between small text-muted mb-2 gap-2">
-                    <span>{{ formatProductType(position.prd) }}</span>
                     <span>B.Avg: {{ formatPrice(position.totbuyavgprc) }}</span>
                     <span>S.Avg: {{ formatPrice(position.totsellavgprc) }}</span>
                     <span :class="position.rpnl > 0 ? 'text-success' : position.rpnl < 0 ? 'text-danger' : null">
@@ -293,6 +304,11 @@
                             <span>U.P&amp;L: {{ formatPrice(lot.unrealizedPnl) }}</span>
                         </div>
                         <div v-if="lot.remainingQuantity > 0" class="d-flex gap-1 mt-2">
+                            <template v-if="managed && ownsLot(position.tsym, lot.lotId)">
+                                SL: <BrokerStopLevel :symbol="position.tsym" :lot-id="lot.lotId" field="trigger" />
+                                Target: <BrokerStopLevel :symbol="position.tsym" :lot-id="lot.lotId" field="target" />
+                            </template>
+                            <template v-else>
                             <button class="btn btn-outline btn-xs"
                                 v-if="lot.stopLoss == null" :disabled="!isLotExitable(lot)"
                                 @click="$emit('set-lot-stoploss', lot)">Set SL</button>
@@ -307,6 +323,8 @@
                                 :class="{ 'overridden-level': parentOverrides(position.tsym).target }"
                                 :title="overrideTitle(position, 'target')"
                                 @commit="(price) => $emit('edit-lot-target', lot, price)" />
+                            </template>
+                            <BrokerTrailControl v-if="managed && lotWiseSymbols.has(position.tsym)" :symbol="position.tsym" :lot="lot" />
                             <button v-if="isLotExitable(lot)" class="btn btn-outline-danger btn-xs ms-auto"
                                 @click="$emit('exit-lot', lot)">Exit Lot</button>
                             <small v-else class="text-warning ms-auto">Exiting…</small>
@@ -316,6 +334,11 @@
 
                 <!-- SL, TSL & Target -->
                 <div v-if="position.netqty != 0" class="d-flex flex-wrap align-items-center gap-2 mb-2">
+                    <template v-if="managed && ownsParent(position.tsym)">
+                        SL: <BrokerStopLevel :symbol="position.tsym" field="trigger" />
+                        Target: <BrokerStopLevel :symbol="position.tsym" field="target" />
+                    </template>
+                    <template v-else>
                     <div v-if="trailingStoplosses[position.tsym] !== null" class="d-flex align-items-center">
                         <span class="me-1 small">TSL</span>
                         <div class="btn-group btn-group-sm">
@@ -343,21 +366,18 @@
                     <button v-else class="btn btn-outline-success btn-sm" @click="$emit('set-target', position)">
                         Set Target
                     </button>
+                    </template>
+                    <BrokerTrailControl v-if="managed" :symbol="position.tsym" />
                 </div>
 
                 <div v-if="position.netqty != 0" class="d-flex flex-wrap gap-1">
+                    <template v-if="!managed || !ownsParent(position.tsym)">
                     <button class="btn btn-outline-secondary btn-sm"
                         v-if="trailingStoplosses[position.tsym] !== null || stoplosses[position.tsym] !== null"
                         :class="{ active: trailingStoplosses[position.tsym] !== null }" title="Trailing stop-loss"
                         :disabled="targetTrailing[position.tsym]"
                         @click="$emit('set-stoploss', position, trailingStoplosses[position.tsym] !== null ? 'convert_to_sl' : 'convert_to_tsl')">
                         TSL
-                    </button>
-                    <button class="btn btn-outline-secondary btn-sm" v-if="targets[position.tsym] !== null"
-                        :class="{ active: targetTrailing[position.tsym] }" title="Trailing target"
-                        :disabled="trailingStoplosses[position.tsym] !== null"
-                        @click="$emit('toggle-target-trail', position)">
-                        T-Target
                     </button>
                     <button class="btn btn-outline-secondary btn-sm"
                         v-if="trailingStoplosses[position.tsym] !== null || stoplosses[position.tsym] !== null"
@@ -368,13 +388,14 @@
                         @click="$emit('remove-target', position)">
                         Remove Target
                     </button>
+                    </template>
                     <input v-if="exitableLots(position) > 1" type="number" min="1"
                         :max="exitableLots(position)" :value="lotsToExit(position)"
                         class="form-control form-control-sm ms-auto exit-lots-input"
                         :aria-label="'Lots to exit for ' + position.tsym" @change="setLotsToExit(position, $event)" />
                     <button class="btn btn-danger btn-sm" :class="{ 'ms-auto': exitableLots(position) <= 1 }"
                         :disabled="exitableLots(position) < 1"
-                        @click="$emit('exit-position', position, lotsToExit(position))">
+                        @click="$emit('exit-position', position, requestedCount(position))">
                         Exit ✖
                     </button>
                 </div>
@@ -409,7 +430,6 @@ defineEmits([
     'decrease-target',
     'edit-stoploss',
     'edit-target',
-    'toggle-target-trail',
     'exit-position',
     'set-lot-stoploss',
     'set-lot-target',
@@ -425,9 +445,17 @@ import { formatTradingSymbol, formatPrice } from '@/composables/useFormatters';
 // Global State
 import {
     positionLTPs, stoplosses as stoplossMirror, targets as targetMirror,
-    trailingStoplosses as trailingStoplossMirror, riskRules
+    trailingStoplosses as trailingStoplossMirror, riskRules, riskSyncAvailable
 } from '@/stores/globalStore'
 import EditableRiskValue from './EditableRiskValue.vue'
+import BrokerTrailControl from './BrokerTrailControl.vue'
+import BrokerStopLevel from './BrokerStopLevel.vue'
+import { usesServerManagedAccount } from '@/config/profile'
+import { lotWiseSymbols, ownsLot, ownsParent, protectionBusy, stopsFor } from '@/stores/brokerProtection'
+import { changeLotWise } from '@/composables/useBrokerProtection'
+const managed = computed(() => usesServerManagedAccount && props.selectedBroker.brokerName === 'Flattrade')
+const modeLocked = (symbol) => !riskSyncAvailable.value || protectionBusy.value.has(symbol) || stopsFor(symbol).length > 0
+const modeTitle = (symbol) => stopsFor(symbol).length ? 'Disable outstanding broker stops before switching modes.' : 'Manage protection independently for each lot.'
 
 // The mirrors only get an entry for a symbol on the next rule sync, so a freshly opened position
 // reads as undefined. Treat that as "no level" so the add buttons show up immediately.
@@ -458,7 +486,7 @@ const sortedPositions = computed(() => {
             (Number(lot.quantity || 0) - Number(lot.remainingQuantity || 0)), 0)
         return {
             ...position,
-            netqty: remainingQty * (lots[0]?.side === 'SELL' ? -1 : 1),
+            netqty: position.netqty ?? position.netQty,
             totbuyavgprc: remainingQty ? (buyValue / remainingQty).toFixed(2) : position.totbuyavgprc,
             totsellavgprc: sellQty ? (sellValue / sellQty).toFixed(2) : position.totsellavgprc,
             rpnl: lots.reduce((sum, lot) => sum + Number(lot.realizedPnl || 0), 0),
@@ -478,18 +506,6 @@ const sortedPositions = computed(() => {
         return 0
     })
 })
-
-// New function to format product type
-const formatProductType = (prd) => {
-    switch (prd) {
-        case 'M':
-            return 'Overnight';
-        case 'I':
-            return 'Intraday';
-        default:
-            return prd;
-    }
-}
 
 // Compute a safe version of selectedPositionsSet
 const safeSelectedPositionsSet = computed(() => props.selectedPositionsSet || new Set<string>());
@@ -512,6 +528,7 @@ const lotsToExit = (position) => {
     const requested = Number(requestedLots[position.tsym] ?? max)
     return Math.min(Math.max(1, Number.isFinite(requested) ? Math.floor(requested) : max), Math.max(1, max))
 }
+const requestedCount = (position) => requestedLots[position.tsym] == null ? undefined : lotsToExit(position)
 const setLotsToExit = (position, event) => {
     requestedLots[position.tsym] = Number(event.target.value)
     event.target.value = String(lotsToExit(position))

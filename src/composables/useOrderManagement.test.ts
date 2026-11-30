@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import axios from 'axios'
-import { cancelOrder, closeAllPositions, placeOrder, placeOrderForPosition, prepareOrderPayload } from './useOrderManagement'
+import { cancelOrder, closeAllPositions, closePositionLots, closeSelectedPositions, placeOrder, placeOrderForPosition, prepareOrderPayload } from './useOrderManagement'
 import {
   selectedBroker, selectedMasterSymbol, selectedExchange, flatTradePositionBook, toastMessage,
   selectedProductType, selectedOrderType, selectedQuantity, selectedCallStrike, lotsPerSymbol,
-  latestCallLTP, latestPutLTP, positionLTPs
+  latestCallLTP, latestPutLTP, positionLTPs, riskSyncAvailable, selectedFlattradePositionsSet
 } from '@/stores/globalStore'
+import { lotWiseSymbols, brokerStops } from '@/stores/brokerProtection'
+import { brokerLots } from './useLotPositions'
 
 beforeEach(() => {
   vi.spyOn(axios, 'get').mockResolvedValue({ data: { orderBook: [], tradeBook: [] } })
@@ -17,6 +19,10 @@ beforeEach(() => {
   selectedProductType.value = 'M'
   lotsPerSymbol.value = { NIFTY: 1 }
   latestCallLTP.value = '100'
+  brokerStops.value = []
+  brokerLots.value = []
+  lotWiseSymbols.value.clear()
+  riskSyncAvailable.value = true
 })
 afterEach(() => vi.restoreAllMocks())
 
@@ -64,12 +70,14 @@ it('does not report positions closed when the trading gate rejects the close ord
   selectedMasterSymbol.value = 'NIFTY'
   selectedExchange.value = 'NFO'
   flatTradePositionBook.value = [{ tsym: 'NIFTYCE', netqty: '75', prd: 'M' }]
-  vi.spyOn(axios, 'post').mockRejectedValue(new Error('Trading is disabled'))
+  flatTradePositionBook.value[0].ls = 75
+  positionLTPs.value = { NIFTYCE: '50' }
+  vi.spyOn(axios, 'post').mockRejectedValue({ response: { data: { message: 'Trading is disabled' } } })
   vi.spyOn(console, 'error').mockImplementation(() => {})
 
   await closeAllPositions()
 
-  expect(toastMessage.value).toBe('Failed to close all positions')
+  expect(toastMessage.value).toMatch(/failed to place order/i)
 })
 
 it('closes Flattrade positions with a marketable limit order', async () => {
@@ -81,6 +89,29 @@ it('closes Flattrade positions with a marketable limit order', async () => {
 
   expect(post.mock.calls[0][1]).toContain('prctyp=LMT')
   expect(post.mock.calls[0][1]).toContain('prc=49.00')
+  expect(post.mock.calls[0][2]?.headers).not.toHaveProperty('X-Steadfast-Target-Trail')
+})
+
+it.each(['selected', 'close-all', 'count'])('routes %s through managed exit even without a loaded lot ledger', async action => {
+  const position = { tsym: 'NIFTYCE', netqty: '150', prd: 'M', exch: 'NFO', ls: '75' }
+  flatTradePositionBook.value = [position]
+  positionLTPs.value = { NIFTYCE: 110 }
+  selectedFlattradePositionsSet.value = new Set([position.tsym])
+  if (action === 'selected') lotWiseSymbols.value.add(position.tsym)
+  else brokerStops.value = [{ symbol: position.tsym, lotId: null, orderId: '23', state: 'armed', trigger: 90, target: 120, step: 5 }]
+  const post = vi.spyOn(axios, 'post').mockImplementation(async url => {
+    if (url.endsWith('/lots/exit')) return { data: { requested: 2, submitted: 1 } }
+    if (url.endsWith('/lots/sync')) return { data: { lots: [] } }
+    throw new Error(`Unexpected POST ${url}`)
+  })
+  if (action === 'selected') await closeSelectedPositions()
+  else if (action === 'close-all') await closeAllPositions()
+  else await closePositionLots(position, 2)
+  expect(post.mock.calls.filter(([url]) => url.endsWith('/lots/exit'))).toEqual([[expect.stringMatching(/\/lots\/exit$/),
+    { symbol: position.tsym, exchange: 'NFO', productType: 'M', ltp: 110, ...(action === 'count' ? { lots: 2 } : { all: true }) }]])
+  expect(post.mock.calls.some(([url]) => url.endsWith('/placeOrder'))).toBe(false)
+  expect(toastMessage.value).toMatch(/1 of 2.*before retrying/)
+  expect(selectedFlattradePositionsSet.value.has(position.tsym)).toBe(true)
 })
 
 it('treats a broker cancellation rejection as a failure even with HTTP 200', async () => {

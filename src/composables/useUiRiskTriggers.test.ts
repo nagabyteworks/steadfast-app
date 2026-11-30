@@ -15,9 +15,11 @@ import {
   positionLTPs,
   positionLTPUpdatedAt,
   riskRules,
+  riskSyncAvailable,
   shoonyaPositionBook,
   useUiTriggers
 } from '@/stores/globalStore'
+import { brokerStops, lotWiseSymbols } from '@/stores/brokerProtection'
 import { evaluateUiRiskRule, checkUiRiskTriggers } from './useUiRiskTriggers'
 import { syncRiskMirrors, syncRiskRules } from './useRiskManagement'
 
@@ -43,6 +45,9 @@ beforeEach(() => {
   positionLTPs.value = { NIFTYCE: 110 }
   positionLTPUpdatedAt.value = { NIFTYCE: Date.now() }
   riskRules.value = { NIFTYCE: armedRule() }
+  riskSyncAvailable.value = true
+  brokerStops.value = []
+  lotWiseSymbols.value.clear()
   vi.mocked(patchRiskRule).mockResolvedValue(armedRule())
   vi.mocked(triggerUiRiskRule).mockResolvedValue({ handled: true, status: 'exit_pending' })
 })
@@ -55,12 +60,26 @@ describe('evaluateUiRiskRule', () => {
       .toEqual({ reason: 'Target' })
   })
 
-  it('advances trailing stops and targets without loosening protection', () => {
+  it('advances virtual trailing SLs, never broker target trailing', () => {
     expect(evaluateUiRiskRule(armedRule({ mode: 'trailing_sl', slPoints: 10 }), 115))
       .toEqual({ patch: { slPrice: 105 } })
     expect(evaluateUiRiskRule(armedRule({
       mode: 'target_trail', slPrice: 100, targetPrice: 120, trailPoints: 5
-    }), 131)).toEqual({ patch: { slPrice: 130, targetPrice: 135 } })
+    }), 131)).toEqual({})
+  })
+
+  it('does not send virtual exits or edits for a broker-owned symbol, lot-wise parent or missing snapshot', async () => {
+    positionLTPs.value.NIFTYCE = 85
+    brokerStops.value = [{ symbol: 'NIFTYCE', lotId: null, state: 'uncertain', trigger: 90, target: 120, step: 5, orderId: null }]
+    await checkUiRiskTriggers()
+    brokerStops.value = []
+    lotWiseSymbols.value.add('NIFTYCE')
+    await checkUiRiskTriggers()
+    lotWiseSymbols.value.clear()
+    riskSyncAvailable.value = false
+    await checkUiRiskTriggers()
+    expect(triggerUiRiskRule).not.toHaveBeenCalled()
+    expect(patchRiskRule).not.toHaveBeenCalled()
   })
 
   it('ignores invalid prices', () => {

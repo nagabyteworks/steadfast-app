@@ -10,11 +10,12 @@ import {
   flatTradeBook,
   positionLTPs,
   reconciliationRequired,
-  riskRules,
+  riskRules, riskSyncAvailable,
   selectedBroker,
   stoplosses
 } from '@/stores/globalStore'
 import { expandedPositionSymbols, brokerLots } from '@/composables/useLotPositions'
+import { brokerStops, lotWiseSymbols } from '@/stores/brokerProtection'
 
 const originalState = {
   positions: flatTradePositionBook.value,
@@ -33,7 +34,34 @@ afterEach(() => {
   riskRules.value = originalState.rules
   selectedBroker.value = originalState.broker
   expandedPositionSymbols.value = new Set()
+  lotWiseSymbols.value.clear()
+  brokerStops.value = []
+  brokerLots.value = []
   localStorage.removeItem('expandedPositionSymbols')
+})
+
+it('keeps expansion separate from lot-wise mode and shows broker status in the adjacent trailing column and mobile card', async () => {
+  const symbol = 'NIFTYCE'
+  selectedBroker.value = { brokerName: 'Flattrade' }
+  riskSyncAvailable.value = true
+  flatTradePositionBook.value = [{ tsym: symbol, netqty: '50', exch: 'NFO', prd: 'M', lp: 105, ls: 50 }]
+  brokerLots.value = [{ lotId: 'L1', symbol, side: 'long', quantity: 50, remainingQuantity: 50, entryAveragePrice: 100 }]
+  lotWiseSymbols.value.add(symbol)
+  brokerStops.value = [{ symbol, lotId: 'L1', state: 'uncertain', trigger: 90, target: 110, step: 3, orderId: 'A101' }]
+  const wrapper = mount(PositionsTableComponent, { props: { positions: flatTradePositionBook.value, selectedBroker: selectedBroker.value } })
+  const headers = wrapper.findAll('th').map(cell => cell.text())
+  expect(headers[1]).toBe('Lot-wise')
+  expect(headers).not.toContain('Type')
+  expect(headers[headers.indexOf('Target') + 1]).toBe('Target trailing')
+  expect(wrapper.find('[aria-label="Lot-wise"]').attributes('disabled')).toBeDefined()
+  expect(wrapper.findAll('.lot-position-row')).toHaveLength(0)
+  await wrapper.get('[aria-label="Expand lots"]').trigger('click')
+  for (const selector of ['.lot-position-row', '.lot-mobile-row']) {
+    const row = wrapper.get(selector)
+    expect(row.text()).toContain('Target trailing: Check status')
+    expect(row.text()).toContain('uncertain · #A101')
+    expect(row.text()).toMatch(/trigger 90.*Target 110.*Step 3/)
+  }
 })
 
 it('keeps reconciliation details out of the positions table', () => {

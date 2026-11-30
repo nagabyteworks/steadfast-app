@@ -11,24 +11,30 @@ import {
   stoplosses,
   trailingStoplosses,
   targets,
+  riskSyncAvailable,
   toastMessage,
   showToast
 } from '@/stores/globalStore'
-import { fetchLots, syncLots, triggerLot, updateLotProtection, exitLots } from '@/api/lots'
-import { currentMonitor } from '@/composables/useRiskManagement'
+import { fetchLots, syncLots, triggerLot, updateLotProtection, exitLots, exitLot } from '@/api/lots'
+import { currentMonitor, syncRiskRules } from '@/composables/useRiskManagement'
+import { lotWiseSymbols, ownsLot, protectionBusy } from '@/stores/brokerProtection'
 
 export const brokerLots = ref([])
+let latestRead = 0
+
+export const refreshBrokerLots = async () => {
+  const read = ++latestRead
+  const data = await fetchLots()
+  if (read === latestRead) brokerLots.value = data.lots
+}
 
 export const syncLotLedger = async () => {
+  const read = ++latestRead
   try {
     const data = await syncLots()
-    brokerLots.value = data.lots || []
+    if (read === latestRead) brokerLots.value = data.lots || []
   } catch {
-    try {
-      brokerLots.value = (await fetchLots()).lots || []
-    } catch {
-      brokerLots.value = []
-    }
+    if (read === latestRead) await refreshBrokerLots().catch(() => {})
   }
 }
 
@@ -224,15 +230,16 @@ export const lotPositionsBySymbol = computed(() => {
 // The position-level rule has priority: while it sets a stop-loss (fixed or trailing) the lots' own
 // stop-losses are ignored, and while it sets a target the lots' targets are ignored.
 export const parentOverrides = (symbol) => ({
-  stopLoss: stoplosses.value[symbol] != null || trailingStoplosses.value[symbol] != null,
-  target: targets.value[symbol] != null,
+  stopLoss: !lotWiseSymbols.value.has(symbol) && (stoplosses.value[symbol] != null || trailingStoplosses.value[symbol] != null),
+  target: !lotWiseSymbols.value.has(symbol) && targets.value[symbol] != null,
 })
 
 const lotTriggerInFlight = new Set()
 export const checkLotProtectionTriggers = async () => {
   // Server-monitored lots are triggered by the WebSocket service, never from this tab.
-  if (!useUiTriggers.value) return
+  if (!useUiTriggers.value || !riskSyncAvailable.value) return
   for (const lot of brokerLots.value) {
+    if (ownsLot(lot.symbol, lot.lotId) || protectionBusy.value.has(lot.symbol) || lot.targetTrailing) continue
     if (lot.monitor !== 'ui') continue
     if (lot.status === 'EXIT_PENDING' || lot.status === 'EXIT_PARTIALLY_FILLED' ||
         lot.status === 'EXIT_COMPLETED' || lot.remainingQuantity <= 0 ||
@@ -270,37 +277,65 @@ export const isLotExitable = (lot) => lot.remainingQuantity > 0 && !isExitInFlig
 // Lots of a position that can still be exited; positions without lot records count whole contract lots.
 export const exitableLotCount = (position) => {
   const lots = lotPositionsBySymbol.value[position.tsym] || []
-  if (lots.length) return lots.filter(isLotExitable).length
+  if (lots.some(lot => lot.remainingQuantity > 0)) return lots.filter(isLotExitable).length
   const lotSize = Number(position.ls)
   const quantity = Math.abs(Number(position.netqty ?? position.netQty ?? 0))
-  return lotSize > 0 ? Math.max(1, Math.floor(quantity / lotSize)) : 1
+  return lotSize > 0 ? Math.ceil(quantity / lotSize) : Number(quantity > 0)
 }
 
-// Applies a stop-loss/target change to one lot right away, then confirms it with the server.
 export const saveLotProtection = async (lotId, patch) => {
-  const previous = brokerLots.value
-  brokerLots.value = previous.map((lot) => lot.lotId === lotId ? { ...lot, ...patch } : lot)
+  const current = brokerLots.value.find((lot) => lot.lotId === lotId)
+  const monitorOnly = Object.keys(patch).length === 1 && 'monitor' in patch
+  if (current && ((!monitorOnly && ownsLot(current.symbol, lotId)) || protectionBusy.value.has(current.symbol))) return
   try {
     const { lot } = await updateLotProtection(lotId, patch)
     brokerLots.value = brokerLots.value.map((item) => item.lotId === lotId ? lot : item)
   } catch (error) {
-    brokerLots.value = previous
     notify(error.response?.data?.message || 'Unable to save the lot stop-loss/target')
   }
 }
 
-export const exitLotCount = async (position, lots) => {
-  const ltp = Number(positionLTPs.value[position.tsym])
+export const exitLotCount = async (position, lots?: number) => {
+  const ltp = Number(positionLTPs.value[position.tsym] ?? position.lp)
+  let message: string
   try {
     const result = await exitLots({
-      symbol: position.tsym, exchange: position.exch, productType: position.prd, lots,
+      symbol: position.tsym, exchange: position.exch, productType: position.prd,
+      ...(lots == null ? { all: true as const } : { lots }),
       ltp: Number.isFinite(ltp) && ltp > 0 ? ltp : null,
     })
-    notify(`${position.tsym}: exiting ${result.submitted} of ${result.requested} lot(s)`)
+    if (!Number.isSafeInteger(result.requested) || !Number.isSafeInteger(result.submitted)) {
+      message = `${position.tsym}: lot exit acknowledgment unavailable. Check broker status before retrying.`
+      return false
+    }
+    const complete = result.submitted > 0 && result.submitted === result.requested
+    message = `${position.tsym}: ${result.submitted} of ${result.requested} lot exit(s) acknowledged.${complete ? '' : ' Check broker status before retrying.'}`
+    return complete
   } catch (error) {
-    notify(error.response?.data?.message || 'Unable to exit the lots')
+    const body = error.response?.data
+    message = body?.message || 'Lot exit status uncertain. Check broker status before retrying.'
+    if (Number.isSafeInteger(body?.submitted) && Number.isSafeInteger(body?.requested)) {
+      message = `${position.tsym}: ${body.submitted} of ${body.requested} lot exit(s) acknowledged. ${message}`
+    }
+    return false
   } finally {
-    await syncLotLedger()
+    await Promise.all([syncRiskRules(), syncLotLedger()])
+    notify(message)
+  }
+}
+
+export const exitSingleLot = async (lot) => {
+  if (!isLotExitable(lot) || protectionBusy.value.has(lot.symbol)) return
+  protectionBusy.value.add(lot.symbol)
+  try {
+    const ltp = Number(positionLTPs.value[lot.symbol])
+    await exitLot(lot.lotId, Number.isFinite(ltp) && ltp > 0 ? ltp : null)
+    notify(`${lot.symbol}: lot exit acknowledged; fill not confirmed.`)
+  } catch (error) {
+    notify(error.response?.data?.message || 'Lot exit status uncertain. Check broker status before retrying.')
+  } finally {
+    await Promise.all([syncRiskRules(), syncLotLedger()])
+    protectionBusy.value.delete(lot.symbol)
   }
 }
 

@@ -1,5 +1,4 @@
 import { usesServerManagedAccount } from '@/config/profile'
-import { ref } from 'vue'
 import axios from 'axios'
 import qs from 'qs'
 import { logRequestError } from '@/api/requestError'
@@ -35,7 +34,7 @@ import {
   selectedShoonyaPositionsSet,
   latestCallLTP,
   latestPutLTP,
-  positionLTPs
+  positionLTPs, riskSyncAvailable
 } from '@/stores/globalStore'
 
 // Trade Configuration Composables
@@ -57,8 +56,10 @@ import {
 // Risk Management Composables
 import {
   scheduleDefaultProtection,
-  checkStoplossesAndTargets
+  checkStoplossesAndTargets, currentMonitor, syncRiskRules
 } from '@/composables/useRiskManagement'
+import { brokerLots, exitLotCount } from './useLotPositions'
+import { ownsParent, protectionBusy } from '@/stores/brokerProtection'
 
 const getCurrentLTP = (optionType) => {
   const price = Number(optionType === 'CALL' ? latestCallLTP.value : latestPutLTP.value)
@@ -173,6 +174,29 @@ export const placeOrder = async (transactionType, drvOptionType) => {
       selectedQuantity.value = fullOrderQuantity
     }
 
+    const managed = usesServerManagedAccount && selectedBroker.value?.brokerName === 'Flattrade'
+    const tsym = selectedStrike.tradingSymbol
+    const position = managed && flatTradePositionBook.value.find(p => p.tsym === tsym &&
+      p.exch === exchangeSegment && p.prd === getProductTypeValue(selectedProductType.value))
+    const open = Number(position?.netqty ?? position?.netQty ?? 0)
+    const reducing = open * (getTransactionType(transactionType) === 'B' ? 1 : -1) < 0
+    if (reducing && ownsParent(tsym)) {
+      throw new Error('Use the position Exit control to coordinate this exit with its broker protection.')
+    }
+    if (reducing && enableTargetTrail.value && fullOrderQuantity > Math.abs(open)) {
+      throw new Error('Close the existing position before entering the opposite side with target trailing.')
+    }
+    const brokerTrailing = managed && !reducing && enableTargetTrail.value
+    if (brokerTrailing && (!enableStoploss.value || !enableTarget.value)) {
+      throw new Error('Target trailing requires both a predefined stop-loss and target')
+    }
+    const trailHeaders = brokerTrailing ? {
+      'X-Steadfast-Target-Trail': JSON.stringify({
+        stopPoints: Number(stoplossValue.value), targetPoints: Number(targetValue.value),
+        trailPoints: Number(targetTrailValue.value), monitor: currentMonitor()
+      })
+    } : {}
+
     let remainingLots = orderLots
 
     while (remainingLots > 0) {
@@ -203,6 +227,7 @@ export const placeOrder = async (transactionType, drvOptionType) => {
         response = await axios.post(`${BASE_URL}/flattrade/placeOrder`, payload, {
           headers: {
             ...(!usesServerManagedAccount && { Authorization: `Bearer ${FLATTRADE_API_TOKEN}` }),
+            ...trailHeaders,
             'Content-Type': 'application/x-www-form-urlencoded'
           }
         })
@@ -261,8 +286,9 @@ export const placeOrder = async (transactionType, drvOptionType) => {
       await updateFundLimits()
       return
     }
-    scheduleDefaultProtection(selectedStrike.tradingSymbol)
-    const protectionArmed = await checkStoplossesAndTargets()
+    const exitTicket = reducing && fullOrderQuantity <= Math.abs(open)
+    if (!brokerTrailing && !exitTicket) scheduleDefaultProtection(selectedStrike.tradingSymbol)
+    const protectionArmed = brokerTrailing || exitTicket || await checkStoplossesAndTargets()
 
     if (!protectionArmed && (!newPosition || !Number(newPosition.netqty ?? newPosition.netQty))) {
       toastMessage.value = 'Order accepted; waiting for the Flattrade position before server-side stop-loss/target automation can arm.'
@@ -380,21 +406,33 @@ export const placeOrderForPosition = async (transactionType, optionType, positio
     return false
   }
 }
-export const closePosition = async (position) => {
-  const netqty = Number(position.netqty)
+export const closePositionLots = async (position, lots?: number) => {
+  const netqty = Number(position.netqty ?? position.netQty)
   if (!netqty) return
-  console.log(`[exit] closing ${position.tsym} qty=${netqty}`)
-  return placeOrderForPosition(netqty > 0 ? 'S' : 'B', position.tsym.includes('C') ? 'CALL' : 'PUT', position)
+  const symbol = position.tsym
+  if (protectionBusy.value.has(symbol)) {
+    toastMessage.value = `${symbol}: request in progress. Check broker status before retrying.`
+    showToast.value = true
+    return false
+  }
+  protectionBusy.value.add(symbol)
+  try {
+    if (usesServerManagedAccount && selectedBroker.value?.brokerName === 'Flattrade') {
+      const needsLedger = () => ownsParent(symbol) ||
+        brokerLots.value.some(lot => lot.symbol === symbol && lot.remainingQuantity > 0)
+      if (!riskSyncAvailable.value && !needsLedger()) await syncRiskRules()
+      if (needsLedger() || !riskSyncAvailable.value) return await exitLotCount(position, lots)
+    }
+    const lotSize = Number(position.ls)
+    const quantity = lots != null && lotSize > 0 ? Math.min(Math.abs(netqty), lots * lotSize) : Math.abs(netqty)
+    const qty = String(Math.sign(netqty) * quantity)
+    return await placeOrderForPosition(netqty > 0 ? 'S' : 'B', symbol.includes('C') ? 'CALL' : 'PUT',
+      { ...position, netqty: qty, netQty: qty })
+  } finally {
+    protectionBusy.value.delete(symbol)
+  }
 }
-// Exits a whole number of contract lots, never more than the open quantity.
-export const closePositionLots = async (position, lots) => {
-  const netqty = Number(position.netqty)
-  if (!netqty) return
-  const lotSize = Number(position.ls)
-  const quantity = lotSize > 0 ? Math.min(Math.abs(netqty), lots * lotSize) : Math.abs(netqty)
-  return placeOrderForPosition(netqty > 0 ? 'S' : 'B', position.tsym.includes('C') ? 'CALL' : 'PUT',
-    { ...position, netqty: String(Math.sign(netqty) * quantity) })
-}
+export const closePosition = (position) => closePositionLots(position)
 export const closeAllPositions = async () => {
   try {
     let positionsClosed = false
@@ -406,11 +444,7 @@ export const closeAllPositions = async () => {
       for (const position of sortedPositions) {
         const netqty = Number(position.netqty)
         if (netqty !== 0) {
-          const transactionType = netqty > 0 ? 'S' : 'B'
-          const optionType = position.tsym.includes('C') ? 'CALL' : 'PUT'
-          if (!await placeOrderForPosition(transactionType, optionType, position)) {
-            throw new Error('Close order was not acknowledged')
-          }
+          if (!await closePosition(position)) return
           positionsClosed = true
         }
       }
@@ -421,11 +455,7 @@ export const closeAllPositions = async () => {
       for (const position of sortedPositions) {
         const netqty = Number(position.netqty)
         if (netqty !== 0) {
-          const transactionType = netqty > 0 ? 'S' : 'B'
-          const optionType = position.tsym.includes('C') ? 'CALL' : 'PUT'
-          if (!await placeOrderForPosition(transactionType, optionType, position)) {
-            throw new Error('Close order was not acknowledged')
-          }
+          if (!await closePosition(position)) return
           positionsClosed = true
         }
       }
@@ -562,11 +592,7 @@ export const closeSelectedPositions = async () => {
         const position = shoonyaPositionBook.value.find((p) => p.tsym === tsym)
         const netqty = Number(position.netqty)
         if (netqty !== 0) {
-          const transactionType = netqty > 0 ? 'S' : 'B'
-          const optionType = position.tsym.includes('C') ? 'CALL' : 'PUT'
-          if (!await placeOrderForPosition(transactionType, optionType, position)) {
-            throw new Error('Close order was not acknowledged')
-          }
+          if (!await closePosition(position)) return
           positionsClosed = true
 
           // Remove the closed position from the selected positions
@@ -581,11 +607,7 @@ export const closeSelectedPositions = async () => {
         const position = flatTradePositionBook.value.find((p) => p.tsym === tsym)
         const netqty = Number(position.netqty)
         if (netqty !== 0) {
-          const transactionType = netqty > 0 ? 'S' : 'B'
-          const optionType = position.tsym.includes('C') ? 'CALL' : 'PUT'
-          if (!await placeOrderForPosition(transactionType, optionType, position)) {
-            throw new Error('Close order was not acknowledged')
-          }
+          if (!await closePosition(position)) return
           positionsClosed = true
 
           // Remove the closed position from the selected positions

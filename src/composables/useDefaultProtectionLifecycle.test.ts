@@ -75,7 +75,6 @@ const modes = [
   { name: 'fixed target', stop: false, target: true, expected: { mode: 'static', slPrice: null, targetPrice: 170 }, trailingStop: false, targetTrailing: false, trailPoints: null },
   { name: 'fixed stop-loss and target', stop: true, target: true, expected: { mode: 'static', slPrice: 140, targetPrice: 170 }, trailingStop: false, targetTrailing: false, trailPoints: null },
   { name: 'trailing stop-loss', stop: true, target: true, expected: { mode: 'trailing_sl', slPrice: 140, targetPrice: 170, slPoints: 10, trailPoints: null }, trailingStop: true, targetTrailing: false, trailPoints: null },
-  { name: 'target trailing', stop: true, target: true, expected: { mode: 'target_trail', slPrice: 140, targetPrice: 170, trailPoints: 5 }, trailingStop: false, targetTrailing: true, trailPoints: 5 }
 ]
 
 beforeEach(async () => {
@@ -198,6 +197,37 @@ it('creates default protection using the selected UI monitor', async () => {
   await submitBuy()
 
   expect(riskRules.value[symbol].monitor).toBe('ui')
+  expect(vi.mocked(axios.post).mock.calls[0][2]?.headers).not.toHaveProperty('X-Steadfast-Target-Trail')
+})
+
+it.each([false, true])('submits trailing intent with the entry, never relying on this tab (UI monitor: %s)', async ui => {
+  vi.mocked(createDefaultRiskRule).mockClear()
+  await configure({ stop: true, target: true, targetTrailing: true })
+  useUiTriggers.value = ui
+  latestCallLTP.value = '120'
+  await submitBuy()
+  const header = vi.mocked(axios.post).mock.calls[0][2]?.headers?.['X-Steadfast-Target-Trail']
+  expect(JSON.parse(header)).toEqual({ stopPoints: 10, targetPoints: 20, trailPoints: 5, monitor: ui ? 'ui' : 'server' })
+  expect(createDefaultRiskRule).not.toHaveBeenCalled()
+  expect(riskRules.value[symbol]).toBeUndefined()
+})
+
+it('does not attach entry protection to a reducing ticket or schedule an entry default', async () => {
+  vi.mocked(createDefaultRiskRule).mockClear()
+  await configure({ stop: true, target: true, targetTrailing: true })
+  flatTradePositionBook.value = [position(-75, 120)]
+  latestCallLTP.value = '120'
+  await submitBuy()
+  expect(vi.mocked(axios.post).mock.calls[0][2]?.headers).not.toHaveProperty('X-Steadfast-Target-Trail')
+  expect(createDefaultRiskRule).not.toHaveBeenCalled()
+})
+
+it('rejects an inconsistent trailing entry configuration before submitting an order', async () => {
+  await configure({ stop: true, target: true, targetTrailing: true })
+  enableStoploss.value = false
+  await placeOrder('BUY', 'CALL')
+  expect(axios.post).not.toHaveBeenCalled()
+  expect(toastMessage.value).toMatch(/requires both/)
 })
 
 it('does not create automatic protection when both toggles are disabled', async () => {
@@ -293,6 +323,7 @@ it('refreshes suspended protection after default reconciliation fails', async ()
     response: { data: { message: 'Previous protection is suspended; automatic recovery is pending' } }
   })
   vi.mocked(fetchRiskRules).mockResolvedValueOnce({
+    brokerStops: [], lotWiseSymbols: [],
     rules: [{ tsym: symbol, status: 'reconciliation_required', slPrice: 140 }],
     reconciliation: [{ tsym: symbol, status: 'RECONCILIATION_REQUIRED', message: 'opening fill unavailable' }]
   })

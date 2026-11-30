@@ -33,7 +33,7 @@ import { createManualRiskRule, deleteRiskRule, fetchRiskRules, patchRiskRule } f
 import {
   decreaseStoploss, decreaseTarget, dropRule, increaseStoploss, increaseTarget,
   removeStoploss, removeTarget, setStoploss, setStoplossPrice, setTarget, setTargetPrice,
-  currentMonitor, getPositionRiskStatus, syncRiskMirrors, syncRiskRules, toggleTargetTrail, updateRule
+  currentMonitor, getPositionRiskStatus, syncRiskMirrors, syncRiskRules, updateRule
 } from './useRiskManagement'
 
 const position = { tsym: 'NIFTYCE', exch: 'NFO', token: '123', netqty: '50', netavgprc: '100' }
@@ -120,14 +120,14 @@ it('switches armed rules between server and UI monitoring with the monitor toggl
   await vi.waitFor(() => expect(riskRules.value.NIFTYCE.monitor).toBe('server'))
 })
 
-it('creates one server rule with stop-loss and target trailing from a new position', async () => {
+it('adds a fixed target independently of the trailing default for new entries', async () => {
   enableTargetTrail.value = true
   expect(await setStoploss(position, 'static')).toBe(true)
   expect(await setTarget(position)).toBe(true)
 
   expect(stoplosses.value.NIFTYCE).toBe(90)
   expect(targets.value.NIFTYCE).toBe(120)
-  expect(riskRules.value.NIFTYCE.mode).toBe('target_trail')
+  expect(riskRules.value.NIFTYCE.mode).toBe('static')
   expect(createManualRiskRule).toHaveBeenCalledTimes(2)
   expect(vi.mocked(createManualRiskRule).mock.calls[0][1]).toMatchObject({
     kind: 'stop', stopPoints: 10, targetPoints: null
@@ -196,10 +196,6 @@ it('rejects disabled protection, flat positions and invalid points', () => {
   targetValue.value = 0
   expect(setStoploss(position, 'static')).toBe(false)
   expect(setTarget(position)).toBe(false)
-  targetValue.value = 20
-  enableTargetTrail.value = true
-  targetTrailValue.value = 0
-  expect(setTarget(position)).toBe(false)
 })
 
 it('can re-add stop-loss and target after both levels were removed', async () => {
@@ -264,32 +260,20 @@ it('adjusts and edits only existing stop and target levels', () => {
   expect(riskRules.value.NIFTYCE).toMatchObject({ slPrice: 95.13, targetPrice: 125.13 })
 })
 
-it('removes each level without losing the other, then drops the empty rule', () => {
-  riskRules.value = { NIFTYCE: armed({ mode: 'target_trail', trailPoints: 5 }) }
+it('removes each fixed level without losing the other, then drops the empty rule', () => {
+  riskRules.value = { NIFTYCE: armed() }
   setStoplossPrice(position, null)
-  expect(riskRules.value.NIFTYCE).toMatchObject({ slPrice: null, targetPrice: 120, mode: 'target_trail' })
+  expect(riskRules.value.NIFTYCE).toMatchObject({ slPrice: null, targetPrice: 120, mode: 'static' })
   setTargetPrice(position, null)
   expect(riskRules.value.NIFTYCE).toBeUndefined()
 })
 
-it('removes a target-trailing target while retaining the stop', () => {
+it('never removes broker trailing levels through the optimistic virtual-rule path', () => {
   riskRules.value = { NIFTYCE: armed({ mode: 'target_trail', trailPoints: 5 }) }
   removeTarget(position)
-  expect(riskRules.value.NIFTYCE).toMatchObject({ slPrice: 90, targetPrice: null, mode: 'static', trailPoints: null })
   removeStoploss(position)
-  expect(riskRules.value.NIFTYCE).toBeUndefined()
-})
-
-it('switches target trailing on and off and refuses conflict with a trailing stop', () => {
-  riskRules.value = { NIFTYCE: armed() }
-  toggleTargetTrail(position)
-  expect(riskRules.value.NIFTYCE).toMatchObject({ mode: 'target_trail', trailPoints: 5 })
-  toggleTargetTrail(position)
-  expect(riskRules.value.NIFTYCE).toMatchObject({ mode: 'static', trailPoints: null })
-  riskRules.value = { NIFTYCE: armed({ mode: 'trailing_sl' }) }
-  toggleTargetTrail(position)
-  expect(riskRules.value.NIFTYCE.mode).toBe('trailing_sl')
-  expect(toastMessage.value).toMatch(/trailing stop-loss/)
+  expect(riskRules.value.NIFTYCE).toMatchObject({ slPrice: 90, targetPrice: 120, mode: 'target_trail', trailPoints: 5 })
+  expect(patchRiskRule).not.toHaveBeenCalled()
 })
 
 it('mirrors only armed rules and clears removed rules', () => {
@@ -304,7 +288,7 @@ it('mirrors only armed rules and clears removed rules', () => {
 })
 
 it('loads server outcomes and announces a concise recovery status', async () => {
-  vi.mocked(fetchRiskRules).mockResolvedValue({ rules: [armed({ status: 'failed', message: 'exit failed', updatedAt: Date.now() })] })
+  vi.mocked(fetchRiskRules).mockResolvedValue({ brokerStops: [], lotWiseSymbols: [], rules: [armed({ status: 'failed', message: 'exit failed', updatedAt: Date.now() })] })
   await vi.waitFor(async () => {
     await syncRiskRules()
     expect(riskRules.value.NIFTYCE?.status).toBe('failed')
@@ -316,6 +300,7 @@ it('loads server outcomes and announces a concise recovery status', async () => 
 
 it('retains and clears server reconciliation flags when risk rules are refreshed', async () => {
   vi.mocked(fetchRiskRules).mockResolvedValue({
+    brokerStops: [], lotWiseSymbols: [],
     rules: [],
     reconciliation: [{
       tsym: 'NIFTYCE', status: 'RECONCILIATION_REQUIRED',
@@ -329,7 +314,7 @@ it('retains and clears server reconciliation flags when risk rules are refreshed
   await syncRiskRules()
   expect(reconciliationRequired.value.NIFTYCE?.status).toBe('RECONCILIATION_REQUIRED')
   expect(reconciliationStatus.value.positions.NIFTYCE).toBe('ACTION REQUIRED')
-  vi.mocked(fetchRiskRules).mockResolvedValue({ rules: [], reconciliation: [] })
+  vi.mocked(fetchRiskRules).mockResolvedValue({ brokerStops: [], lotWiseSymbols: [], rules: [], reconciliation: [] })
   await syncRiskRules()
   expect(reconciliationRequired.value.NIFTYCE).toBeUndefined()
   expect(reconciliationStatus.value).toBeNull()

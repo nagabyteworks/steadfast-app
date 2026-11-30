@@ -23,6 +23,7 @@ import {
 } from '@/stores/globalStore'
 import { fetchRiskRules, createDefaultRiskRule, createManualRiskRule, patchRiskRule, deleteRiskRule } from '@/api/riskRules'
 import { logRequestError } from '@/api/requestError'
+import { brokerStops, lotWiseSymbols, ownsParent, protectionBusy } from '@/stores/brokerProtection'
 
 // The API owns all protection rules and broker exits. Prices may be monitored by its
 // WebSocket service or by the active browser tab; this module edits rules and mirrors them.
@@ -34,6 +35,7 @@ const OUTCOME_WINDOW_MS = 5 * 60 * 1000
 let saveQueue: Promise<boolean | void> = Promise.resolve()
 let pendingSaves = 0
 let monitorPreferenceApplied = false
+let latestRead = 0
 
 const notify = (message) => {
   toastMessage.value = message
@@ -101,8 +103,15 @@ const announceOutcome = (rule) => {
 
 export const syncRiskRules = async () => {
   if (!usesServerManagedAccount) return
+  const read = ++latestRead
   try {
     const data = await fetchRiskRules()
+    if (read !== latestRead) return
+    if (!Array.isArray(data?.rules) || !Array.isArray(data.brokerStops) || !Array.isArray(data.lotWiseSymbols)) {
+      throw new Error('Incomplete broker protection snapshot')
+    }
+    brokerStops.value = data.brokerStops
+    lotWiseSymbols.value = new Set(data.lotWiseSymbols)
     if (pendingSaves > 0) return
     reconciliationRequired.value = Object.fromEntries((data.reconciliation ?? []).map((item) => [item.tsym, item]))
     reconciliationStatus.value = data.reconciliationStatus ?? null
@@ -119,6 +128,7 @@ export const syncRiskRules = async () => {
       queueMicrotask(switchArmedMonitors)
     }
   } catch (error) {
+    if (read !== latestRead) return
     riskSyncAvailable.value = false
     reconciliationStatus.value = null
     logRequestError('Unable to load stop-loss and target rules', error)
@@ -167,6 +177,8 @@ export const updateRule = (
     return false
   }
   const tsym = position.tsym
+  const monitorOnly = Object.keys(fields).length === 1 && 'monitor' in fields && !Object.keys(deltas).length
+  if ((!monitorOnly && ownsParent(tsym)) || protectionBusy.value.has(tsym)) return false
   const existing = armedRule(tsym)
   if (!existing) {
     notify(`${tsym}: ACTION REQUIRED`)
@@ -194,6 +206,7 @@ const switchArmedMonitors = () => {
 watch(useUiTriggers, switchArmedMonitors)
 
 export const dropRule = (tsym) => {
+  if (ownsParent(tsym) || protectionBusy.value.has(tsym)) return
   console.log(`[risk] removing rule ${tsym}`)
   const { [tsym]: _removed, ...rest } = riskRules.value
   riskRules.value = rest
@@ -204,6 +217,7 @@ export const dropRule = (tsym) => {
 const positionQuantity = (position) => Math.abs(Number(position.netQty || position.netqty))
 
 const setReconciledLevel = (position, settings) => {
+  if (ownsParent(position.tsym) || protectionBusy.value.has(position.tsym)) return false
   if (!usesServerManagedAccount) {
     notify('Server-side stop-loss and target need the server-managed Flattrade account.')
     return false
@@ -234,15 +248,11 @@ export const setStoploss = (position, type) => {
       return false
     }
     const points = parseFloat(String(stoplossValue.value))
-    const converted = points > 0 && updateRule(position, { mode: 'trailing_sl', slPoints: points })
-    if (converted) enableTrailingStoploss.value = true
-    return converted
+    return points > 0 && updateRule(position, { mode: 'trailing_sl', slPoints: points })
   }
   if (type === 'convert_to_sl') {
     if (!existing || existing.slPrice == null) return false
-    const converted = updateRule(position, { mode: 'static' })
-    if (converted) enableTrailingStoploss.value = false
-    return converted
+    return updateRule(position, { mode: 'static' })
   }
 
   if (!enableStoploss.value) {
@@ -299,15 +309,9 @@ export const setTarget = (position) => {
     notify('Enter a valid predefined target in points.')
     return false
   }
-  const trailPoints = parseFloat(String(targetTrailValue.value))
-  if (enableTargetTrail.value && (!Number.isFinite(trailPoints) || !(trailPoints > 0))) {
-    console.error('Invalid target trail value')
-    return false
-  }
-
   return setReconciledLevel(position, {
     kind: 'target', stopPoints: null, targetPoints: points, trailingStop: false,
-    targetTrailing: enableTargetTrail.value, trailPoints: enableTargetTrail.value ? trailPoints : null
+    targetTrailing: false, trailPoints: null
   })
 }
 
@@ -336,28 +340,6 @@ export const setStoplossPrice = (position, price) => {
 export const setTargetPrice = (position, price) => {
   if (price == null) return removeTarget(position)
   if (armedRule(position.tsym)?.targetPrice != null) updateRule(position, { targetPrice: round(price) })
-}
-
-// Switches the position's target between fixed and trailing, and mirrors it in the Target Trailing toggle
-export const toggleTargetTrail = (position) => {
-  const rule = armedRule(position.tsym)
-  if (!rule || rule.targetPrice == null) return
-  if (rule.mode === 'target_trail') {
-    if (updateRule(position, { mode: 'static', trailPoints: null })) enableTargetTrail.value = false
-    return
-  }
-  if (rule.mode === 'trailing_sl') {
-    notify('Switch the trailing stop-loss to a fixed one before using a trailing target.')
-    return
-  }
-  const trailPoints = parseFloat(String(targetTrailValue.value))
-  if (!(trailPoints > 0)) {
-    notify('Set the target trailing points first.')
-    return
-  }
-  if (updateRule(position, { mode: 'target_trail', trailPoints }) && enableTarget.value) {
-    enableTargetTrail.value = true
-  }
 }
 
 // Arms default protection once a new position shows up in the position book.
