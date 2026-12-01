@@ -141,10 +141,12 @@
           <div v-if="isServerManaged" class="col-12 col-md-4 col-lg-3 mt-md-1 mt-lg-2">
             <label for="useUiTriggers" class="form-label mb-0 small"
               title="Where virtual levels are watched. Broker stop orders do not need this tab to remain open.">Virtual SL / Target Monitor</label>
-            <div class="form-check form-switch">
-              <input class="form-check-input" type="checkbox" id="useUiTriggers" v-model="useUiTriggers" />
+            <div class="form-check form-switch"
+              :title="enableTargetTrail ? 'Target Trailing requires Server monitoring' : undefined">
+              <input class="form-check-input" type="checkbox" id="useUiTriggers" v-model="useUiTriggers"
+                :disabled="enableTargetTrail" />
               <label class="form-check-label small" for="useUiTriggers">
-                {{ useUiTriggers ? 'Browser (this tab)' : 'Server' }}
+                {{ !enableTargetTrail && useUiTriggers ? 'Browser (this tab)' : 'Server' }}
               </label>
             </div>
           </div>

@@ -1,7 +1,7 @@
 import { nextTick } from 'vue'
 import { beforeEach, expect, it, vi } from 'vitest'
 import {
-  positionLTPs, showToast, stoplosses, targets, toastMessage, trailingStoplosses, useUiTriggers, riskSyncAvailable
+  enableTargetTrail, positionLTPs, showToast, stoplosses, targets, toastMessage, trailingStoplosses, useUiTriggers, riskSyncAvailable
 } from '@/stores/globalStore'
 import { brokerStops, lotWiseSymbols } from '@/stores/brokerProtection'
 
@@ -13,8 +13,8 @@ vi.mock('@/api/lots', () => ({
   updateLotProtection: vi.fn(),
   exitLots: vi.fn()
 }))
-import { triggerLot, updateLotProtection } from '@/api/lots'
-import { brokerLots, checkLotProtectionTriggers, saveLotProtection } from './useLotPositions'
+import { fetchLots, syncLots, triggerLot, updateLotProtection } from '@/api/lots'
+import { brokerLots, checkLotProtectionTriggers, deriveLotPositions, refreshBrokerLots, saveLotProtection } from './useLotPositions'
 
 const lot = (lotId, overrides = {}) => ({
   lotId, symbol: 'NIFTYCE', side: 'long', remainingQuantity: 75, status: 'OPEN',
@@ -23,6 +23,7 @@ const lot = (lotId, overrides = {}) => ({
 
 beforeEach(() => {
   vi.clearAllMocks()
+  enableTargetTrail.value = false
   useUiTriggers.value = false
   showToast.value = false
   positionLTPs.value = { NIFTYCE: 85 }
@@ -58,6 +59,16 @@ it('moves protected lots to the selected monitor when the switch changes', async
   expect(updateLotProtection).toHaveBeenCalledWith('protected', { monitor: 'ui' })
 })
 
+it('moves newly loaded browser-monitored lots to Server when entry trailing has locked the switch', async () => {
+  enableTargetTrail.value = true
+  useUiTriggers.value = true
+  vi.mocked(updateLotProtection).mockResolvedValueOnce({ lot: lot('restored') })
+  brokerLots.value = [lot('restored', { monitor: 'ui' })]
+  await nextTick()
+  expect(useUiTriggers.value).toBe(false)
+  expect(updateLotProtection).toHaveBeenCalledWith('restored', { monitor: 'server' })
+})
+
 it('does not display an unconfirmed lot change when the server rejects it', async () => {
   brokerLots.value = [lot('L1')]
   vi.mocked(updateLotProtection).mockRejectedValue({ response: { data: { message: 'Active lot not found' } } })
@@ -68,6 +79,35 @@ it('does not display an unconfirmed lot change when the server rejects it', asyn
 
   expect(brokerLots.value[0].stopLoss).toBe(90)
   expect(toastMessage.value).toBe('Active lot not found')
+})
+
+it('keeps a saved lot level visible when an older refresh completes after the edit', async () => {
+  brokerLots.value = [lot('L1', { stopLoss: null })]
+  let finishRead: (value: { lots: ReturnType<typeof lot>[] }) => void
+  vi.mocked(fetchLots).mockReturnValueOnce(new Promise(resolve => { finishRead = resolve }))
+  const refresh = refreshBrokerLots()
+  vi.mocked(updateLotProtection).mockResolvedValueOnce({ lot: lot('L1', { stopLoss: 95 }) })
+  await saveLotProtection('L1', { stopLoss: 95, protectionEnabled: true, monitor: 'server' })
+  finishRead({ lots: [lot('L1', { stopLoss: null })] })
+  await refresh
+  expect(brokerLots.value[0].stopLoss).toBe(95)
+})
+
+it('syncs a displayed fill lot before saving its own protection and leaves siblings unchanged', async () => {
+  const [displayed] = deriveLotPositions(
+    { tsym: 'NIFTYCE', netqty: '150', exch: 'NFO', prd: 'M', ls: '75' },
+    [{ tsym: 'NIFTYCE', exch: 'NFO', prd: 'M', trantype: 'B', norenordno: 'A1', flqty: '150', flprc: '100' }],
+    105, 75
+  )
+  vi.mocked(syncLots).mockResolvedValueOnce({
+    lots: [lot('NIFTYCE:A1:L1', { stopLoss: null }), lot('NIFTYCE:A1:L2', { stopLoss: null })]
+  })
+  vi.mocked(updateLotProtection).mockResolvedValueOnce({ lot: lot('NIFTYCE:A1:L1', { stopLoss: 95 }) })
+  await saveLotProtection(displayed.lotId, { stopLoss: 95, protectionEnabled: true, monitor: 'server' })
+  expect(updateLotProtection).toHaveBeenCalledWith('NIFTYCE:A1:L1', {
+    stopLoss: 95, protectionEnabled: true, monitor: 'server'
+  })
+  expect(brokerLots.value.map(item => item.stopLoss)).toEqual([95, null])
 })
 
 it('suppresses broker-owned lots, including all lots covered by a position stop', async () => {

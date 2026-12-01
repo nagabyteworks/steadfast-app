@@ -11,6 +11,7 @@ vi.mock('./useRiskManagement', () => ({
 
 import { patchRiskRule, triggerUiRiskRule } from '@/api/riskRules'
 import {
+  enableTargetTrail,
   flatTradePositionBook,
   positionLTPs,
   positionLTPUpdatedAt,
@@ -39,6 +40,7 @@ const armedRule = (overrides = {}) => ({
 
 beforeEach(() => {
   vi.clearAllMocks()
+  enableTargetTrail.value = false
   useUiTriggers.value = true
   flatTradePositionBook.value = [{ tsym: 'NIFTYCE', netqty: '50' }]
   shoonyaPositionBook.value = []

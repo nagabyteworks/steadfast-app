@@ -40,7 +40,7 @@ afterEach(() => {
   localStorage.removeItem('expandedPositionSymbols')
 })
 
-it('keeps expansion separate from lot-wise mode and shows broker status in the adjacent trailing column and mobile card', async () => {
+it('keeps table cells compact and exposes broker status in the trailing control tooltip', async () => {
   const symbol = 'NIFTYCE'
   selectedBroker.value = { brokerName: 'Flattrade' }
   riskSyncAvailable.value = true
@@ -58,10 +58,29 @@ it('keeps expansion separate from lot-wise mode and shows broker status in the a
   await wrapper.get('[aria-label="Expand lots"]').trigger('click')
   for (const selector of ['.lot-position-row', '.lot-mobile-row']) {
     const row = wrapper.get(selector)
-    expect(row.text()).toContain('Target trailing: Check status')
-    expect(row.text()).toContain('uncertain · #A101')
-    expect(row.text()).toMatch(/trigger 90.*Target 110.*Step 3/)
+    expect(row.text()).toContain('Check status')
+    expect(row.text()).not.toContain('Recorded:')
+    expect(row.text()).not.toContain('Per lot')
+    expect(row.text()).not.toContain('Target trailing:')
+    expect(row.get('[aria-label="Target trailing"]').attributes('title'))
+      .toMatch(/uncertain · #A101.*Trigger 90.*Target 110.*Step 3/)
   }
+})
+
+it('never shows historical protection levels or broker controls on a flat position', () => {
+  selectedBroker.value = { brokerName: 'Flattrade' }
+  flatTradePositionBook.value = [{
+    tsym: 'NIFTYCLOSED', netqty: '0', exch: 'NFO', prd: 'M', lp: 100
+  }]
+  brokerStops.value = [{
+    symbol: 'NIFTYCLOSED', lotId: null, state: 'uncertain', trigger: 90, target: 120, step: 5, orderId: 'old'
+  }]
+  const wrapper = mount(PositionsTableComponent, {
+    props: { positions: flatTradePositionBook.value, selectedBroker: selectedBroker.value }
+  })
+  expect(wrapper.find('tbody tr').findAll('td')[5].text()).toBe('-')
+  expect(wrapper.find('tbody tr').findAll('td')[7].text()).toBe('-')
+  expect(wrapper.find('[aria-label="Target trailing"]').exists()).toBe(false)
 })
 
 it('keeps reconciliation details out of the positions table', () => {

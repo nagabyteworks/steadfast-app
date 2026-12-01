@@ -1,4 +1,5 @@
 import { watch } from 'vue'
+import type { RiskRule } from '@/types/domain'
 import { usesServerManagedAccount } from '@/config/profile'
 import {
   stoplossValue,
@@ -47,7 +48,7 @@ const armedRule = (tsym) => {
   const rule = riskRules.value[tsym]
   return rule?.status === 'armed' && !reconciliationRequired.value[tsym] ? rule : null
 }
-export const currentMonitor = () => useUiTriggers.value ? 'ui' : 'server'
+export const currentMonitor = () => !enableTargetTrail.value && useUiTriggers.value ? 'ui' : 'server'
 export const getPositionRiskStatus = ({
   tsym, recovery = null, scheduler, riskSyncAvailable: syncAvailable, now = Date.now()
 }) => {
@@ -74,13 +75,39 @@ export const syncRiskMirrors = () => {
   }
   for (const [tsym, rule] of Object.entries(riskRules.value)) {
     if (rule.status !== 'armed' || reconciliationRequired.value[tsym]) continue
-    stop[tsym] = rule.mode !== 'trailing_sl' ? rule.slPrice : null
-    trailing[tsym] = rule.mode === 'trailing_sl' ? rule.slPrice : null
-    target[tsym] = rule.targetPrice
+    stop[tsym] = rule.mode !== 'trailing_sl' ? rule.slPrice ?? null : null
+    trailing[tsym] = rule.mode === 'trailing_sl' ? rule.slPrice ?? null : null
+    target[tsym] = rule.targetPrice ?? null
   }
   stoplosses.value = stop
   trailingStoplosses.value = trailing
   targets.value = target
+}
+
+const preserveMonitorProgress = (rule: RiskRule) => {
+  const local = riskRules.value[rule.tsym]
+  if (rule.status === 'armed' && rule.monitor === 'server' && rule.mode === 'trailing_sl' &&
+      local?.status === 'armed' && local.monitor === rule.monitor && local.mode === rule.mode &&
+      local.rev === rule.rev && local.slPrice != null && rule.slPrice != null &&
+      (rule.side === 'long' ? local.slPrice > rule.slPrice : local.slPrice < rule.slPrice)) {
+    return { ...rule, slPrice: local.slPrice }
+  }
+  return rule
+}
+
+export const applyWebSocketRiskProgress = (updates: unknown) => {
+  if (!Array.isArray(updates)) throw new Error('Invalid WebSocket risk progress')
+  for (const update of updates) {
+    if (!update || typeof update.tsym !== 'string' || !Number.isSafeInteger(update.rev) ||
+        typeof update.slPrice !== 'number' || !Number.isFinite(update.slPrice) || update.slPrice <= 0) {
+      throw new Error('Invalid WebSocket risk progress')
+    }
+    const rule = riskRules.value[update.tsym]
+    if (!rule || rule.status !== 'armed' || rule.monitor !== 'server' ||
+        rule.mode !== 'trailing_sl' || rule.rev !== update.rev || rule.slPrice == null) continue
+    riskRules.value[update.tsym] = preserveMonitorProgress({ ...rule, slPrice: update.slPrice })
+  }
+  syncRiskMirrors()
 }
 
 const announceOutcome = (rule) => {
@@ -117,7 +144,7 @@ export const syncRiskRules = async () => {
     reconciliationStatus.value = data.reconciliationStatus ?? null
     const next = {}
     for (const rule of data.rules) {
-      next[rule.tsym] = rule
+      next[rule.tsym] = preserveMonitorProgress(rule)
       announceOutcome(rule)
     }
     riskRules.value = next
@@ -136,6 +163,7 @@ export const syncRiskRules = async () => {
 }
 
 const enqueue = (request) => {
+  ++latestRead
   pendingSaves++
   saveQueue = saveQueue
     .then(request)
@@ -154,6 +182,7 @@ const enqueue = (request) => {
       return true
     })
     .then(async (failed) => {
+      ++latestRead
       pendingSaves--
       if (failed) await syncRiskRules()
       return !failed
@@ -224,9 +253,9 @@ const setReconciledLevel = (position, settings) => {
   }
   return enqueue(async () => {
     const saved = await createManualRiskRule(position.tsym, { ...settings, monitor: currentMonitor() })
-    keepSaved(saved)
     const { [position.tsym]: _cleared, ...remaining } = reconciliationRequired.value
     reconciliationRequired.value = remaining
+    keepSaved(saved)
   })
 }
 
@@ -255,10 +284,6 @@ export const setStoploss = (position, type) => {
     return updateRule(position, { mode: 'static' })
   }
 
-  if (!enableStoploss.value) {
-    notify('Enable the predefined stop-loss to add one.')
-    return false
-  }
   if (!Number.isFinite(positionQuantity(position)) || positionQuantity(position) === 0) {
     console.log(`Quantity is zero for ${position.tsym}, no stoploss will be set.`)
     return false
@@ -295,10 +320,6 @@ export const decreaseStoploss = (position) => {
 }
 
 export const setTarget = (position) => {
-  if (!enableTarget.value) {
-    notify('Enable the predefined target to add one.')
-    return false
-  }
   if (!Number.isFinite(positionQuantity(position)) || positionQuantity(position) === 0) {
     console.log(`Quantity is zero for ${position.tsym}, no target will be set.`)
     return false
@@ -363,9 +384,9 @@ export const checkStoplossesAndTargets = async () => {
         trailPoints: enableTargetTrail.value ? Number(targetTrailValue.value) : null,
         monitor: currentMonitor()
       })
-      keepSaved(rule)
       const { [tsym]: _cleared, ...remaining } = reconciliationRequired.value
       reconciliationRequired.value = remaining
+      keepSaved(rule)
     } catch (error) {
       logRequestError('Unable to reconcile the opening fill', error)
       notify(`${tsym}: OPEN – RECOVERING`)

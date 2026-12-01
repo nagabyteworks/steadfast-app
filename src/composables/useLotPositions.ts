@@ -94,7 +94,7 @@ export const deriveLotPositions = (position, trades = [], ltp = null, lotSize = 
         ? remainingEntryQty
         : Math.min(inferredSize, remainingEntryQty)
       remainingEntryQty -= quantity
-      const lotId = `${position.tsym}:${orderId}:${index + 1}`
+      const lotId = `${position.tsym}:${orderId}:L${index + 1}`
       lots.push({
         lotId,
         positionId: `${position.exch}:${position.prd}:${position.tsym}`,
@@ -284,11 +284,21 @@ export const exitableLotCount = (position) => {
 }
 
 export const saveLotProtection = async (lotId, patch) => {
-  const current = brokerLots.value.find((lot) => lot.lotId === lotId)
+  let current = brokerLots.value.find((lot) => lot.lotId === lotId)
+  if (!current) {
+    await syncLotLedger()
+    current = brokerLots.value.find((lot) => lot.lotId === lotId)
+    if (!current) {
+      notify('Lot details are not available in the server ledger. Refresh positions before setting protection.')
+      return
+    }
+  }
   const monitorOnly = Object.keys(patch).length === 1 && 'monitor' in patch
   if (current && ((!monitorOnly && ownsLot(current.symbol, lotId)) || protectionBusy.value.has(current.symbol))) return
+  ++latestRead
   try {
     const { lot } = await updateLotProtection(lotId, patch)
+    ++latestRead
     brokerLots.value = brokerLots.value.map((item) => item.lotId === lotId ? lot : item)
   } catch (error) {
     notify(error.response?.data?.message || 'Unable to save the lot stop-loss/target')
@@ -340,7 +350,7 @@ export const exitSingleLot = async (lot) => {
 }
 
 // Moves every protected lot to the monitor chosen with the SL/Target Monitor switch.
-watch(useUiTriggers, () => {
+watch([useUiTriggers, () => brokerLots.value.length], () => {
   const monitor = currentMonitor()
   for (const lot of brokerLots.value) {
     if (lot.remainingQuantity > 0 && lot.monitor !== monitor && (lot.stopLoss != null || lot.target != null)) {

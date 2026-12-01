@@ -59,7 +59,7 @@
                         </td>
                         <td :class="{ 'text-success': Number(position.netqty) > 0, 'text-danger': Number(position.netqty) < 0 }">
                             {{ Number(position.netqty) > 0 ? 'BUY' : Number(position.netqty) < 0 ? 'SELL' : '-' }} </td>
-                        <td v-if="managed && ownsParent(position.tsym)"><BrokerStopLevel :symbol="position.tsym" field="trigger" /></td>
+                        <td v-if="managed && position.netqty != 0 && ownsParent(position.tsym)"><BrokerStopLevel :symbol="position.tsym" field="trigger" /></td>
                         <td v-else-if="position.netqty != 0">
                             <!-- SL & TSL -->
                             <div class="row" style="height: 24px;">
@@ -112,7 +112,7 @@
                             :class="{ 'text-success': parseFloat(String(positionLTPs[position.tsym])) > parseFloat(String(position.totbuyavgprc)), 'text-danger': parseFloat(String(positionLTPs[position.tsym])) < parseFloat(String(position.totbuyavgprc)) }">
                             {{ formatPrice(positionLTPs[position.tsym] ?? position.lp) }}
                         </td>
-                        <td v-if="managed && ownsParent(position.tsym)"><BrokerStopLevel :symbol="position.tsym" field="target" /></td>
+                        <td v-if="managed && position.netqty != 0 && ownsParent(position.tsym)"><BrokerStopLevel :symbol="position.tsym" field="target" /></td>
                         <td v-else-if="position.netqty != 0">
                             <!-- TG -->
                             <div class="row" style="height: 24px;">
@@ -182,7 +182,7 @@
                         <td :class="lot.remainingQuantity > 0 ? 'text-success' : 'text-secondary'">{{ lot.remainingQuantity }}</td>
                         <td :class="{ 'text-success': lot.side === 'BUY', 'text-danger': lot.side === 'SELL' }">{{ lot.side }}</td>
                         <td>
-                            <BrokerStopLevel v-if="managed && ownsLot(position.tsym, lot.lotId)" :symbol="position.tsym" :lot-id="lot.lotId" field="trigger" />
+                            <BrokerStopLevel v-if="managed && lot.remainingQuantity > 0 && ownsLot(position.tsym, lot.lotId)" :symbol="position.tsym" :lot-id="lot.lotId" field="trigger" />
                             <template v-else-if="lot.remainingQuantity > 0">
                                 <button v-if="lot.stopLoss == null"
                                     class="btn btn-outline btn-xs" :disabled="!isLotExitable(lot)"
@@ -196,7 +196,7 @@
                         </td>
                         <td>{{ formatPrice(positionLTPs[position.tsym] ?? position.lp) }}</td>
                         <td>
-                            <BrokerStopLevel v-if="managed && ownsLot(position.tsym, lot.lotId)" :symbol="position.tsym" :lot-id="lot.lotId" field="target" />
+                            <BrokerStopLevel v-if="managed && lot.remainingQuantity > 0 && ownsLot(position.tsym, lot.lotId)" :symbol="position.tsym" :lot-id="lot.lotId" field="target" />
                             <template v-else-if="lot.remainingQuantity > 0">
                                 <button v-if="lot.target == null"
                                     class="btn btn-outline btn-xs" :disabled="!isLotExitable(lot)"

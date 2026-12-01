@@ -153,6 +153,9 @@ export const enableTrailingStoploss = useLocalStorage('enableTrailingStoploss', 
 export const enableTargetTrail = useLocalStorage('enableTargetTrail', true)
 export const targetTrailValue = useLocalStorage('targetTrailValue', 10)
 export const useUiTriggers = useLocalStorage('useUiTriggers', false)
+watch([enableTargetTrail, useUiTriggers], ([trailing, browser]) => {
+  if (trailing && browser) useUiTriggers.value = false
+}, { immediate: true, flush: 'sync' })
 // Server-side stop-loss/target rules keyed by trading symbol.
 export const riskRules = ref<Record<string, RiskRule>>({})
 export const reconciliationRequired = ref<Record<string, ReconciliationRecord>>({})

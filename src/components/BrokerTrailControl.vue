@@ -1,15 +1,9 @@
 <template>
   <button type="button" class="btn btn-outline-secondary btn-sm" :disabled="disabled"
-    :aria-label="label" :aria-pressed="pressed" @click="lot ? changeLotTrailing(lot) : changePositionTrailing(symbol)">
-    {{ label }}: {{ display }}
+    :aria-label="label" :aria-pressed="pressed" :title="details"
+    @click="lot ? changeLotTrailing(lot) : changePositionTrailing(symbol)">
+    {{ display }}
   </button>
-  <small v-if="bulk" class="d-block">{{ covered }} / {{ lots.length }} lots with broker stops</small>
-  <small v-if="stop" class="d-block">
-    {{ riskSyncAvailable ? 'Reported' : 'Last reported' }}: {{ stop.state }}<template v-if="stop.orderId"> · #{{ stop.orderId }}</template>
-    · {{ confirmed(stop) ? 'Trigger' : 'Recorded trigger' }} {{ stop.trigger ?? '—' }} · Target {{ stop.target ?? '—' }} · Step {{ stop.step ?? '—' }}
-    <span v-if="stop.message" class="d-block text-warning">{{ stop.message }}</span>
-  </small>
-  <small v-else-if="unconfirmed" class="d-block text-warning">No confirmed broker stop</small>
 </template>
 
 <script setup lang="ts">
@@ -35,6 +29,16 @@ const display = computed(() => {
   if (pressed.value === 'mixed') return 'Mixed'
   if (pressed.value && (bulk.value ? lots.value.some(lot => !confirmed(stopFor(props.symbol, lot.lotId))) : !confirmed(stop.value))) return 'Check status'
   return pressed.value ? 'On' : 'Off'
+})
+const details = computed(() => {
+  if (stop.value) {
+    const row = stop.value
+    return `${label.value}: ${display.value}. ${row.state}${row.orderId ? ' · #' + row.orderId : ''}. ` +
+      `Trigger ${row.trigger ?? '—'} · Target ${row.target ?? '—'} · Step ${row.step ?? '—'}` +
+      (row.message ? `. ${row.message}` : '')
+  }
+  if (unconfirmed.value) return 'No confirmed broker stop'
+  return bulk.value ? `${covered.value} / ${lots.value.length} lots with broker stops` : label.value
 })
 const disabled = computed(() => !riskSyncAvailable.value || protectionBusy.value.has(props.symbol) ||
   (props.lot && (!!parent.value || !lots.value.some(lot => lot.lotId === props.lot.lotId))))

@@ -207,7 +207,7 @@ it.each([false, true])('submits trailing intent with the entry, never relying on
   latestCallLTP.value = '120'
   await submitBuy()
   const header = vi.mocked(axios.post).mock.calls[0][2]?.headers?.['X-Steadfast-Target-Trail']
-  expect(JSON.parse(header)).toEqual({ stopPoints: 10, targetPoints: 20, trailPoints: 5, monitor: ui ? 'ui' : 'server' })
+  expect(JSON.parse(header)).toEqual({ stopPoints: 10, targetPoints: 20, trailPoints: 5, monitor: 'server' })
   expect(createDefaultRiskRule).not.toHaveBeenCalled()
   expect(riskRules.value[symbol]).toBeUndefined()
 })

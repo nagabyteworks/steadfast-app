@@ -33,7 +33,7 @@ import { createManualRiskRule, deleteRiskRule, fetchRiskRules, patchRiskRule } f
 import {
   decreaseStoploss, decreaseTarget, dropRule, increaseStoploss, increaseTarget,
   removeStoploss, removeTarget, setStoploss, setStoplossPrice, setTarget, setTargetPrice,
-  currentMonitor, getPositionRiskStatus, syncRiskMirrors, syncRiskRules, updateRule
+  applyWebSocketRiskProgress, currentMonitor, getPositionRiskStatus, syncRiskMirrors, syncRiskRules, updateRule
 } from './useRiskManagement'
 
 const position = { tsym: 'NIFTYCE', exch: 'NFO', token: '123', netqty: '50', netavgprc: '100' }
@@ -183,13 +183,64 @@ it('computes short stop-loss and target on the opposite sides of the price', asy
   expect(riskRules.value.NIFTYCE).toMatchObject({ side: 'short', slPrice: 110, targetPrice: 80 })
 })
 
-it('rejects disabled protection, flat positions and invalid points', () => {
+it('adds manual levels even when new-entry defaults are off and immediately clears a recovered mirror', async () => {
   enableStoploss.value = false
   enableTarget.value = false
-  expect(setStoploss(position, 'static')).toBe(false)
-  expect(setTarget(position)).toBe(false)
-  enableStoploss.value = true
-  enableTarget.value = true
+  await nextTick()
+  reconciliationRequired.value = { NIFTYCE: { status: 'RECONCILIATION_REQUIRED' } }
+  expect(await setStoploss(position, 'static')).toBe(true)
+  expect(stoplosses.value.NIFTYCE).toBe(90)
+  expect(await setTarget(position)).toBe(true)
+  expect(targets.value.NIFTYCE).toBe(120)
+  expect(enableStoploss.value).toBe(false)
+  expect(enableTarget.value).toBe(false)
+})
+
+it('forces server monitoring while new-entry target trailing is enabled', async () => {
+  useUiTriggers.value = true
+  await nextTick()
+  enableTargetTrail.value = true
+  await nextTick()
+  expect(useUiTriggers.value).toBe(false)
+  useUiTriggers.value = true
+  expect(currentMonitor()).toBe('server')
+  await nextTick()
+  expect(useUiTriggers.value).toBe(false)
+  enableTargetTrail.value = false
+  await nextTick()
+  useUiTriggers.value = true
+  await nextTick()
+  expect(currentMonitor()).toBe('ui')
+})
+
+it('does not hide a saved manual level when an older rule refresh finishes after the save', async () => {
+  let finishRead: (value: { rules: ReturnType<typeof armed>[]; brokerStops: []; lotWiseSymbols: [] }) => void
+  vi.mocked(fetchRiskRules).mockReturnValueOnce(new Promise(resolve => { finishRead = resolve }))
+  const refresh = syncRiskRules()
+  await setStoploss(position, 'static')
+  finishRead({ rules: [], brokerStops: [], lotWiseSymbols: [] })
+  await refresh
+  expect(stoplosses.value.NIFTYCE).toBe(90)
+})
+
+it('shows live WebSocket trailing progress and never rolls it back to an older API snapshot', async () => {
+  riskRules.value = { NIFTYCE: armed({ mode: 'trailing_sl', rev: 7 }) }
+  applyWebSocketRiskProgress([{ tsym: 'NIFTYCE', rev: 7, slPrice: 105 }])
+  expect(trailingStoplosses.value.NIFTYCE).toBe(105)
+  vi.mocked(fetchRiskRules).mockResolvedValueOnce({
+    rules: [armed({ mode: 'trailing_sl', rev: 7 })], brokerStops: [], lotWiseSymbols: [], reconciliation: []
+  })
+  await syncRiskRules()
+  expect(trailingStoplosses.value.NIFTYCE).toBe(105)
+  applyWebSocketRiskProgress([{ tsym: 'NIFTYCE', rev: 6, slPrice: 120 }])
+  expect(trailingStoplosses.value.NIFTYCE).toBe(105)
+  riskRules.value = { NIFTYCE: armed({ mode: 'trailing_sl', rev: 8, side: 'short', slPrice: 110 }) }
+  applyWebSocketRiskProgress([{ tsym: 'NIFTYCE', rev: 8, slPrice: 100 }])
+  applyWebSocketRiskProgress([{ tsym: 'NIFTYCE', rev: 8, slPrice: 109 }])
+  expect(trailingStoplosses.value.NIFTYCE).toBe(100)
+})
+
+it('rejects flat positions and invalid manual distances', () => {
   expect(setStoploss({ ...position, netqty: '0' }, 'static')).toBe(false)
   expect(setTarget({ ...position, netqty: '0' })).toBe(false)
   stoplossValue.value = 0

@@ -9,10 +9,10 @@ import {
   socket,
   wsConnectionState,
   reconnectAttempts,
-  reconnectTimeout
+  reconnectTimeout, riskRules, trailingStoplosses
 } from '@/stores/globalStore'
 import { brokerStatus } from '@/composables/useBrokerFunctions'
-import { connectWebSocket, disconnectWebSocket } from './useWebSocket'
+import { connectWebSocket, disconnectWebSocket, handleWebSocketMessage } from './useWebSocket'
 
 vi.mock('@/composables/useBrokerFunctions', () => ({
   brokerStatus: { value: 'Connected' }
@@ -107,6 +107,19 @@ describe('broker WebSocket lifecycle', () => {
     connectWebSocket()
 
     expect(webSockets).toHaveLength(1)
+  })
+
+  it('routes server runtime risk progress to the visible SL mirror', () => {
+    riskRules.value = {
+      NIFTYCE: {
+        tsym: 'NIFTYCE', rev: 8, mode: 'trailing_sl', monitor: 'server', status: 'armed', side: 'long', slPrice: 90
+      }
+    }
+    handleWebSocketMessage({ data: JSON.stringify({
+      type: 'risk_progress', rules: [{ tsym: 'NIFTYCE', rev: 8, slPrice: 105 }]
+    }) })
+    expect(trailingStoplosses.value.NIFTYCE).toBe(105)
+    riskRules.value = {}
   })
 
   it('clears a pending reconnect when the current socket opens', () => {
