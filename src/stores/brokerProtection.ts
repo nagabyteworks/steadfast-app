@@ -20,6 +20,8 @@ export const stopsFor = (symbol: string) => brokerStops.value.filter(stop => sto
 export const stopFor = (symbol: string, lotId: string | null = null) =>
   brokerStops.value.find(stop => stop.symbol === symbol && stop.lotId === lotId)
 export const ownsParent = (symbol: string) =>
+  !!stopFor(symbol) || (!lotWiseSymbols.value.has(symbol) && hasTrailingRule(symbol))
+export const requiresManagedExit = (symbol: string) =>
   lotWiseSymbols.value.has(symbol) || stopsFor(symbol).length > 0 || hasTrailingRule(symbol)
 const hasTrailingRule = (symbol: string) => riskRules.value[symbol]?.status === 'armed' &&
   riskRules.value[symbol]?.mode === 'target_trail'

@@ -312,7 +312,7 @@ it('reports missing fill history without using the live or average price', async
   await submitBuy()
 
   expect(riskRules.value[symbol]).toBeUndefined()
-  expect(toastMessage.value).toBe(`${symbol}: OPEN – RECOVERING`)
+  expect(toastMessage.value).toBe(`${symbol}: Position needs reconciliation: trade history is incomplete`)
 })
 
 it('refreshes suspended protection after default reconciliation fails', async () => {
@@ -330,5 +330,5 @@ it('refreshes suspended protection after default reconciliation fails', async ()
   await submitBuy()
   expect(riskRules.value[symbol].status).toBe('reconciliation_required')
   expect(reconciliationRequired.value[symbol].status).toBe('RECONCILIATION_REQUIRED')
-  expect(toastMessage.value).toBe(`${symbol}: OPEN – RECOVERING`)
+  expect(toastMessage.value).toBe(`${symbol}: OPEN – RECOVERING: opening fill unavailable`)
 })

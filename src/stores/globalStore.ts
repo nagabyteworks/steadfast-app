@@ -257,10 +257,10 @@ export const systemNotices = ref<string[]>([])
 
 // Latest broker/order message, shown under the order buttons for 10 seconds
 export const brokerMessage = ref('')
-let brokerMessageTimer = null
-watch(toastMessage, (message) => {
-  if (!message) return
+let brokerMessageTimer: ReturnType<typeof setTimeout> | undefined
+watch([toastMessage, showToast], ([message, visible]) => {
+  if (!message || !visible) return
   brokerMessage.value = message
   clearTimeout(brokerMessageTimer)
   brokerMessageTimer = setTimeout(() => { brokerMessage.value = '' }, 10000)
-})
+}, { flush: 'sync' })

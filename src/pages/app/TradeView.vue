@@ -399,7 +399,8 @@
                 Cancel Orders
               </button>
             </div>
-            <div class="small mt-2 broker-message" v-if="brokerMessage">{{ brokerMessage }}</div>
+            <div class="small mt-2 broker-message text-break" role="status" aria-live="polite"
+              v-if="brokerMessage">{{ brokerMessage }}</div>
           </div>
           <!-- Put Strike Buy/Sell Buttons -->
           <div class="order-2 order-md-3 order-lg-3 col-6 col-md-4 col-lg-4 text-end">

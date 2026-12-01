@@ -13,11 +13,12 @@ import {
   targets,
   riskSyncAvailable,
   toastMessage,
-  showToast
+  showToast,
+  riskRules
 } from '@/stores/globalStore'
 import { fetchLots, syncLots, triggerLot, updateLotProtection, exitLots, exitLot } from '@/api/lots'
 import { currentMonitor, syncRiskRules } from '@/composables/useRiskManagement'
-import { lotWiseSymbols, ownsLot, protectionBusy } from '@/stores/brokerProtection'
+import { lotWiseSymbols, ownsLot, protectionBusy, stopFor } from '@/stores/brokerProtection'
 
 export const brokerLots = ref([])
 let latestRead = 0
@@ -36,18 +37,6 @@ export const syncLotLedger = async () => {
   } catch {
     if (read === latestRead) await refreshBrokerLots().catch(() => {})
   }
-}
-
-export const expandedPositionSymbols = ref(
-  new Set(JSON.parse(localStorage.getItem('expandedPositionSymbols') || '[]'))
-)
-
-export const toggleExpandedPosition = (symbol) => {
-  const next = new Set(expandedPositionSymbols.value)
-  if (next.has(symbol)) next.delete(symbol)
-  else next.add(symbol)
-  expandedPositionSymbols.value = next
-  localStorage.setItem('expandedPositionSymbols', JSON.stringify([...next]))
 }
 
 export const deriveLotPositions = (position, trades = [], ltp = null, lotSize = null) => {
@@ -239,16 +228,29 @@ export const checkLotProtectionTriggers = async () => {
   // Server-monitored lots are triggered by the WebSocket service, never from this tab.
   if (!useUiTriggers.value || !riskSyncAvailable.value) return
   for (const lot of brokerLots.value) {
-    if (ownsLot(lot.symbol, lot.lotId) || protectionBusy.value.has(lot.symbol) || lot.targetTrailing) continue
-    if (lot.monitor !== 'ui') continue
+    if (protectionBusy.value.has(lot.symbol)) continue
+    const lotWise = lotWiseSymbols.value.has(lot.symbol)
+    const parent = riskRules.value[lot.symbol]
+    const activeParent = lotWise && parent?.status === 'armed' && parent.mode !== 'target_trail' ? parent : null
+    const brokerManaged = ownsLot(lot.symbol, lot.lotId) || lot.targetTrailing
+    if (brokerManaged && !activeParent || stopFor(lot.symbol)) continue
+    if ((activeParent?.monitor ?? lot.monitor) !== 'ui') continue
     if (lot.status === 'EXIT_PENDING' || lot.status === 'EXIT_PARTIALLY_FILLED' ||
         lot.status === 'EXIT_COMPLETED' || lot.remainingQuantity <= 0 ||
-        !lot.protectionEnabled) continue
+        (!lot.protectionEnabled && !activeParent)) continue
     const ltp = Number(positionLTPs.value[lot.symbol])
     if (!Number.isFinite(ltp) || ltp <= 0 || lotTriggerInFlight.has(lot.lotId)) continue
     const overridden = parentOverrides(lot.symbol)
-    const stopLoss = overridden.stopLoss ? null : lot.stopLoss
-    const target = overridden.target ? null : lot.target
+    const first = (own, parentLevel, stop) => {
+      if (own == null) return parentLevel ?? null
+      if (parentLevel == null) return own
+      return (lot.side === 'long') === stop ? Math.max(own, parentLevel) : Math.min(own, parentLevel)
+    }
+    const ownDisabled = brokerManaged || !lot.protectionEnabled
+    const stopLoss = activeParent ? first(ownDisabled ? null : lot.stopLoss, activeParent.slPrice, true)
+      : overridden.stopLoss ? null : lot.stopLoss
+    const target = activeParent ? first(ownDisabled ? null : lot.target, activeParent.targetPrice, false)
+      : overridden.target ? null : lot.target
     const sign = lot.side === 'long' ? 1 : -1
     let reason = null
     if (stopLoss != null && sign * (ltp - Number(stopLoss)) <= 0) reason = 'Stop-loss'
@@ -258,8 +260,8 @@ export const checkLotProtectionTriggers = async () => {
     try {
       await triggerLot(lot.lotId, { reason, ltp })
       await syncLotLedger()
-    } catch {
-      // Reconciliation owns unresolved and rejected submissions.
+    } catch (error) {
+      notify(error.response?.data?.message || `${lot.symbol}: Unable to confirm the lot exit. Refresh broker orders before retrying.`)
     } finally {
       lotTriggerInFlight.delete(lot.lotId)
     }

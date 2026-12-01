@@ -2,7 +2,9 @@
   <EditableRiskValue v-if="confirmed && riskSyncAvailable && !protectionBusy.has(symbol)" :value="row[field]"
     :bg-class="field === 'target' ? 'bg-success text-white' : 'bg-danger text-white'"
     @commit="price => changeBrokerLevel(symbol, lotId ?? null, field, price)" />
-  <span v-else-if="row" :title="`${confirmed ? 'Last reported' : 'Recorded'}: ${row.state}`">{{ row[field] ?? '—' }}</span>
+  <span v-else-if="row" :title="row.message || `Broker SL-LMT ${row.state}; awaiting confirmation`">
+    {{ confirmed ? row[field] ?? '—' : row.state === 'uncertain' ? 'Check broker' : 'Pending' }}
+  </span>
   <span v-else>—</span>
 </template>
 

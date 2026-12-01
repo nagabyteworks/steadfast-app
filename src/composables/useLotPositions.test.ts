@@ -1,7 +1,7 @@
 import { nextTick } from 'vue'
 import { beforeEach, expect, it, vi } from 'vitest'
 import {
-  enableTargetTrail, positionLTPs, showToast, stoplosses, targets, toastMessage, trailingStoplosses, useUiTriggers, riskSyncAvailable
+  enableTargetTrail, positionLTPs, showToast, stoplosses, targets, toastMessage, trailingStoplosses, useUiTriggers, riskSyncAvailable, riskRules
 } from '@/stores/globalStore'
 import { brokerStops, lotWiseSymbols } from '@/stores/brokerProtection'
 
@@ -30,6 +30,7 @@ beforeEach(() => {
   brokerLots.value = []
   riskSyncAvailable.value = true
   brokerStops.value = []
+  riskRules.value = {}
   lotWiseSymbols.value.clear()
   stoplosses.value = {}
   trailingStoplosses.value = {}
@@ -124,6 +125,39 @@ it('suppresses broker-owned lots, including all lots covered by a position stop'
   await checkLotProtectionTriggers()
   expect(triggerLot).toHaveBeenCalledTimes(1)
   expect(triggerLot).toHaveBeenCalledWith('L2', { reason: 'Stop-loss', ltp: 85 })
+})
+
+it('uses the first crossing of separate symbol and lot levels in lot-wise mode', async () => {
+  useUiTriggers.value = true
+  lotWiseSymbols.value.add('NIFTYCE')
+  brokerLots.value = [lot('L1', { monitor: 'ui', target: 110 })]
+  riskRules.value = { NIFTYCE: {
+    tsym: 'NIFTYCE', status: 'armed', mode: 'static', side: 'long', monitor: 'ui', slPrice: 95, targetPrice: 120
+  } }
+  positionLTPs.value = { NIFTYCE: 110 }
+  await checkLotProtectionTriggers()
+  expect(triggerLot).toHaveBeenCalledWith('L1', { reason: 'Target', ltp: 110 })
+
+  brokerLots.value = [lot('L1', { monitor: 'ui', target: 110 })]
+  positionLTPs.value = { NIFTYCE: 94 }
+  await checkLotProtectionTriggers()
+  expect(triggerLot).toHaveBeenCalledWith('L1', { reason: 'Stop-loss', ltp: 94 })
+})
+
+it('uses the symbol monitor without re-enabling a disabled lot’s own levels', async () => {
+  useUiTriggers.value = true
+  lotWiseSymbols.value.add('NIFTYCE')
+  brokerLots.value = [lot('L1', { monitor: 'server', target: 110, protectionEnabled: false })]
+  riskRules.value = { NIFTYCE: {
+    tsym: 'NIFTYCE', status: 'armed', mode: 'static', side: 'long', monitor: 'ui', slPrice: null, targetPrice: 120
+  } }
+  positionLTPs.value = { NIFTYCE: 110 }
+  await checkLotProtectionTriggers()
+  expect(triggerLot).not.toHaveBeenCalled()
+  brokerLots.value = [lot('L1', { monitor: 'server', target: 110, protectionEnabled: false })]
+  positionLTPs.value = { NIFTYCE: 120 }
+  await checkLotProtectionTriggers()
+  expect(triggerLot).toHaveBeenCalledWith('L1', { reason: 'Target', ltp: 120 })
 })
 
 it('lets the position-level stop-loss or target override the lots\' own, one kind at a time', async () => {

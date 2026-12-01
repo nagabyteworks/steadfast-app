@@ -75,6 +75,7 @@ export const syncRiskMirrors = () => {
   }
   for (const [tsym, rule] of Object.entries(riskRules.value)) {
     if (rule.status !== 'armed' || reconciliationRequired.value[tsym]) continue
+    if (lotWiseSymbols.value.has(tsym) && rule.mode === 'target_trail') continue
     stop[tsym] = rule.mode !== 'trailing_sl' ? rule.slPrice ?? null : null
     trailing[tsym] = rule.mode === 'trailing_sl' ? rule.slPrice ?? null : null
     target[tsym] = rule.targetPrice ?? null
@@ -125,7 +126,8 @@ const announceOutcome = (rule) => {
           reconciliationRequired.value[rule.tsym]?.recoveryStatus === 'ACTION_REQUIRED'
           ? 'ACTION REQUIRED'
           : 'OPEN – RECOVERING'
-  notify(`${rule.tsym}: ${status}`)
+  const detail = reconciliationRequired.value[rule.tsym]?.message || rule.message
+  notify(`${rule.tsym}: ${status}${detail ? `: ${detail}` : ''}`)
 }
 
 export const syncRiskRules = async () => {
@@ -170,14 +172,8 @@ const enqueue = (request) => {
     .then(() => false, (error) => {
       logRequestError('Unable to save the stop-loss/target rule', error)
       const responseMessage = error.response?.data?.message
-      const message = error.response?.data?.status === 'RECONCILIATION_REQUIRED' ||
-        error.code === 'RECONCILIATION_REQUIRED' ||
-        typeof responseMessage === 'string' &&
-          (responseMessage.startsWith('ACTION REQUIRED') || /needs reconciliation/i.test(responseMessage))
-        ? 'ACTION REQUIRED'
-        : responseMessage === 'OPEN – RECOVERING'
-          ? responseMessage
-          : responseMessage || 'Unable to save the stop-loss/target rule on the server.'
+      const message = error.response?.data?.reason || responseMessage ||
+        'Unable to save the stop-loss/target rule on the server. Refresh positions and retry.'
       notify(message)
       return true
     })
@@ -210,7 +206,8 @@ export const updateRule = (
   if ((!monitorOnly && ownsParent(tsym)) || protectionBusy.value.has(tsym)) return false
   const existing = armedRule(tsym)
   if (!existing) {
-    notify(`${tsym}: ACTION REQUIRED`)
+    notify(`${tsym}: ${reconciliationRequired.value[tsym]?.message ||
+      'No confirmed protection rule. Refresh positions, then use + to add a stop-loss or target.'}`)
     return false
   }
   const next = { ...existing, ...fields }
@@ -267,6 +264,11 @@ export const scheduleDefaultProtection = (tradingSymbol) => {
 
 export const setStoploss = (position, type) => {
   const existing = armedRule(position.tsym)
+  if (lotWiseSymbols.value.has(position.tsym) &&
+      (type === 'convert_to_tsl' || type === 'trailing' || type === 'static' && enableTrailingStoploss.value)) {
+    notify("Turn off Trailing Stoploss to set a fixed symbol SL in Lot-wise mode. Use each lot's Target trailing for broker-managed trailing.")
+    return false
+  }
   if (type === 'convert_to_tsl') {
     if (!existing || existing.slPrice == null) {
       console.error(`No existing SL to convert for ${position.tsym}`)
@@ -389,7 +391,8 @@ export const checkStoplossesAndTargets = async () => {
       keepSaved(rule)
     } catch (error) {
       logRequestError('Unable to reconcile the opening fill', error)
-      notify(`${tsym}: OPEN – RECOVERING`)
+      notify(`${tsym}: ${error.response?.data?.reason || error.response?.data?.message ||
+        'Unable to verify opening fills. Refresh broker positions and orders before retrying protection.'}`)
       await syncRiskRules()
       success = false
     } finally {

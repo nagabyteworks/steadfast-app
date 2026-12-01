@@ -1,4 +1,5 @@
 import { nextTick } from 'vue'
+import { brokerStops, lotWiseSymbols } from '@/stores/brokerProtection'
 import { beforeEach, expect, it, vi } from 'vitest'
 import {
   enableStoploss,
@@ -82,6 +83,8 @@ beforeEach(() => {
   flatTradePositionBook.value = [position]
   positionLTPs.value = { NIFTYCE: 100 }
   riskRules.value = {}
+  brokerStops.value = []
+  lotWiseSymbols.value.clear()
   reconciliationRequired.value = {}
   reconciliationStatus.value = null
   showToast.value = false
@@ -196,6 +199,26 @@ it('adds manual levels even when new-entry defaults are off and immediately clea
   expect(enableTarget.value).toBe(false)
 })
 
+it('allows separate symbol SL and target while lots hold independent broker stops', async () => {
+  lotWiseSymbols.value.add(position.tsym)
+  brokerStops.value = [{
+    symbol: position.tsym, lotId: 'L1', state: 'armed', orderId: 'S1', trigger: 80, target: 140, step: 5
+  }]
+  expect(await setStoploss(position, 'static')).toBe(true)
+  expect(await setTarget(position)).toBe(true)
+  expect(stoplosses.value.NIFTYCE).toBe(90)
+  expect(targets.value.NIFTYCE).toBe(120)
+  expect(brokerStops.value[0].trigger).toBe(80)
+})
+
+it('explains how to use broker trailing instead of silently creating an unmonitored symbol TSL in lot-wise mode', async () => {
+  lotWiseSymbols.value.add(position.tsym)
+  enableTrailingStoploss.value = true
+  expect(await setStoploss(position, 'static')).toBe(false)
+  expect(createManualRiskRule).not.toHaveBeenCalled()
+  expect(toastMessage.value).toMatch(/Turn off Trailing Stoploss.*fixed symbol SL/)
+})
+
 it('forces server monitoring while new-entry target trailing is enabled', async () => {
   useUiTriggers.value = true
   await nextTick()
@@ -280,7 +303,7 @@ it('does not create manual protection when the first fill is unavailable', async
   })
   expect(await setStoploss(position, 'static')).toBe(false)
   expect(riskRules.value.NIFTYCE).toBeUndefined()
-  expect(toastMessage.value).toBe('ACTION REQUIRED')
+  expect(toastMessage.value).toBe('Position needs reconciliation: opening fill unavailable')
 })
 
 it('converts an existing stop to trailing and back without changing its level', () => {
@@ -338,14 +361,14 @@ it('mirrors only armed rules and clears removed rules', () => {
   expect(targets.value.NIFTYCE).toBeNull()
 })
 
-it('loads server outcomes and announces a concise recovery status', async () => {
+it('loads server outcomes and includes the recovery reason in the message', async () => {
   vi.mocked(fetchRiskRules).mockResolvedValue({ brokerStops: [], lotWiseSymbols: [], rules: [armed({ status: 'failed', message: 'exit failed', updatedAt: Date.now() })] })
   await vi.waitFor(async () => {
     await syncRiskRules()
     expect(riskRules.value.NIFTYCE?.status).toBe('failed')
   })
 
-  expect(toastMessage.value).toBe('NIFTYCE: OPEN – RECOVERING')
+  expect(toastMessage.value).toBe('NIFTYCE: OPEN – RECOVERING: exit failed')
   expect(showToast.value).toBe(true)
 })
 

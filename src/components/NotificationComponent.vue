@@ -17,7 +17,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { onBeforeUnmount, ref, watch } from 'vue';
 import { FontAwesomeIcon } from '@/font-awesome';
 import { systemNotices } from '@/stores/globalStore';
 
@@ -32,10 +32,10 @@ const props = defineProps({
 const emit = defineEmits(['update:showToast', 'update:message']);
 
 const audio = ref(new Audio('/long-pop.wav')); // Preload the audio
-const notificationTimer = ref(null);
+let notificationTimer: ReturnType<typeof setTimeout> | undefined;
 
-watch(() => props.showToast, (newShowToast, oldShowToast) => {
-    if (newShowToast && newShowToast !== oldShowToast) {
+watch(() => [props.showToast, props.message], ([visible, message]) => {
+    if (visible && message) {
         if (props.notificationSound) {
             playNotificationSound();
         }
@@ -62,12 +62,12 @@ const playNotificationSound = () => {
 };
 
 const startNotificationTimer = () => {
-    if (notificationTimer.value) {
-        clearTimeout(notificationTimer.value);
+    if (notificationTimer) {
+        clearTimeout(notificationTimer);
     }
-    notificationTimer.value = setTimeout(() => {
+    notificationTimer = setTimeout(() => {
         clearNotification();
-    }, 3000); // Hide after 3 seconds
+    }, 10000);
 };
 
 const clearNotification = () => {
@@ -77,10 +77,15 @@ const clearNotification = () => {
         audio.value.pause();
         audio.value.currentTime = 0;
     }
-    if (notificationTimer.value) {
-        clearTimeout(notificationTimer.value);
+    if (notificationTimer) {
+        clearTimeout(notificationTimer);
     }
 };
+
+onBeforeUnmount(() => {
+    clearTimeout(notificationTimer);
+    audio.value.pause();
+});
 </script>
 
 <style scoped>

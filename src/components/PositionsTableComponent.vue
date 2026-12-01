@@ -9,9 +9,9 @@
                     <th scope="col">Symbol</th>
                     <th scope="col">Qty</th>
                     <th scope="col">Side</th>
-                    <th scope="col" style="width: 1%;">TSL / SL</th>
+                    <th scope="col" class="text-nowrap">TSL / SL</th>
                     <th scope="col">LTP</th>
-                    <th scope="col" style="width: 1%;">Target</th>
+                    <th scope="col" class="text-nowrap">Target</th>
                     <th scope="col">Target trailing</th>
                     <th scope="col">B.Avg</th>
                     <th scope="col">S.Avg</th>
@@ -25,15 +25,6 @@
                     <template v-for="position in sortedPositions" :key="position.tsym">
                     <tr>
                         <td>
-                            <button v-if="lotPositionsFor(position).length"
-                                type="button"
-                                class="btn btn-link btn-xs text-white p-0 me-1 lot-expand-toggle"
-                                style="position: relative; z-index: 3;"
-                                :aria-expanded="expandedPositionSymbols.has(position.tsym)"
-                                :aria-label="expandedPositionSymbols.has(position.tsym) ? 'Collapse lots' : 'Expand lots'"
-                                @click="toggleExpandedPosition(position.tsym)">
-                                {{ expandedPositionSymbols.has(position.tsym) ? '▼' : '▶' }}
-                            </button>
                             <label class="d-inline-flex justify-content-center align-items-center">
                                 <input type="checkbox" :id="'position-' + position.tsym" :value="position.tsym"
                                     :checked="safeSelectedPositionsSet.has(position.tsym)"
@@ -62,7 +53,8 @@
                         <td v-if="managed && position.netqty != 0 && ownsParent(position.tsym)"><BrokerStopLevel :symbol="position.tsym" field="trigger" /></td>
                         <td v-else-if="position.netqty != 0">
                             <!-- SL & TSL -->
-                            <div class="row" style="height: 24px;">
+                            <div v-if="trailingStoplosses[position.tsym] !== null || stoplosses[position.tsym] !== null"
+                                class="row" style="height: 24px;">
                                 <div class="col-12" v-if="trailingStoplosses[position.tsym] !== null">
                                     <div class="d-flex align-items-center">
                                         <span class="me-1 small">TSL:</span>
@@ -85,11 +77,11 @@
                                         </button>
                                     </div>
                                 </div>
-                                <div v-else>-</div>
                             </div>
                             <div class="btn-group mt-1" role="group">
                                 <button class="btn btn-outline btn-xs"
                                     v-if="trailingStoplosses[position.tsym] === null && stoplosses[position.tsym] === null"
+                                    aria-label="Set symbol stop-loss"
                                     @click="$emit('set-stoploss', position, 'static')">
                                     ➕
                                 </button>
@@ -115,7 +107,7 @@
                         <td v-if="managed && position.netqty != 0 && ownsParent(position.tsym)"><BrokerStopLevel :symbol="position.tsym" field="target" /></td>
                         <td v-else-if="position.netqty != 0">
                             <!-- TG -->
-                            <div class="row" style="height: 24px;">
+                            <div v-if="targets[position.tsym] !== null" class="row" style="height: 24px;">
                                 <div class="col-12" v-if="targets[position.tsym] !== null">
                                     <div class="btn-group" role="group">
                                         <button class="btn btn-outline-danger btn-xs"
@@ -130,10 +122,10 @@
                                         </button>
                                     </div>
                                 </div>
-                                <div v-else>-</div>
                             </div>
                             <div class="btn-group mt-1" role="group">
                                 <button class="btn btn-outline btn-xs" v-if="targets[position.tsym] === null"
+                                    aria-label="Set symbol target"
                                     @click="$emit('set-target', position)">
                                     ➕
                                 </button>
@@ -170,7 +162,7 @@
                             </template>
                         </td>
                     </tr>
-                    <tr v-for="lot in (expandedPositionSymbols.has(position.tsym) ? lotPositionsFor(position) : [])"
+                    <tr v-for="lot in (lotWiseSymbols.has(position.tsym) ? lotPositionsFor(position) : [])"
                         :key="lot.lotId"
                         class="lot-position-row">
                         <td></td>
@@ -240,14 +232,6 @@
             <div v-for="position in sortedPositions" :key="position.tsym" class="list-group-item bg-color">
                 <div class="d-flex justify-content-between align-items-center mb-2">
                     <div>
-                        <button v-if="lotPositionsFor(position).length"
-                            type="button"
-                            class="btn btn-link btn-xs text-white p-0 me-1"
-                            :aria-expanded="expandedPositionSymbols.has(position.tsym)"
-                            :aria-label="expandedPositionSymbols.has(position.tsym) ? 'Collapse lots mobile' : 'Expand lots mobile'"
-                            @click="toggleExpandedPosition(position.tsym)">
-                            {{ expandedPositionSymbols.has(position.tsym) ? '▼' : '▶' }}
-                        </button>
                         <strong>{{ formatTradingSymbol(position.tsym) }}</strong>
                         <span :class="[
                             'badge ms-2',
@@ -286,7 +270,7 @@
                     </span>
                 </div>
 
-                <div v-if="expandedPositionSymbols.has(position.tsym)"
+                <div v-if="lotWiseSymbols.has(position.tsym)"
                     class="lot-mobile-list mb-2">
                     <div v-for="lot in lotPositionsFor(position)" :key="lot.lotId"
                         class="lot-mobile-row rounded px-2 py-2 mb-1">
@@ -465,7 +449,7 @@ const stoplosses = withNullDefault(stoplossMirror)
 const targets = withNullDefault(targetMirror)
 const trailingStoplosses = withNullDefault(trailingStoplossMirror)
 import {
-    lotPositionsBySymbol, expandedPositionSymbols, toggleExpandedPosition, exitableLotCount, isLotExitable, parentOverrides
+    lotPositionsBySymbol, exitableLotCount, isLotExitable, parentOverrides
 } from '@/composables/useLotPositions'
 const targetTrailing = computed(() =>
     Object.fromEntries(Object.entries(riskRules.value).map(([tsym, rule]) => [tsym, rule.status === 'armed' && rule.mode === 'target_trail'])))
@@ -567,10 +551,6 @@ const lotNumber = (lot, position) => {
 
 .exit-lots-input {
     width: 3.5rem;
-}
-
-.lot-expand-toggle {
-    min-width: 1.25rem;
 }
 
 .lot-mobile-row {

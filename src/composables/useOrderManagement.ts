@@ -59,7 +59,7 @@ import {
   checkStoplossesAndTargets, currentMonitor, syncRiskRules
 } from '@/composables/useRiskManagement'
 import { brokerLots, exitLotCount } from './useLotPositions'
-import { ownsParent, protectionBusy } from '@/stores/brokerProtection'
+import { requiresManagedExit, protectionBusy } from '@/stores/brokerProtection'
 
 const getCurrentLTP = (optionType) => {
   const price = Number(optionType === 'CALL' ? latestCallLTP.value : latestPutLTP.value)
@@ -180,7 +180,7 @@ export const placeOrder = async (transactionType, drvOptionType) => {
       p.exch === exchangeSegment && p.prd === getProductTypeValue(selectedProductType.value))
     const open = Number(position?.netqty ?? position?.netQty ?? 0)
     const reducing = open * (getTransactionType(transactionType) === 'B' ? 1 : -1) < 0
-    if (reducing && ownsParent(tsym)) {
+    if (reducing && requiresManagedExit(tsym)) {
       throw new Error('Use the position Exit control to coordinate this exit with its broker protection.')
     }
     if (reducing && enableTargetTrail.value && fullOrderQuantity > Math.abs(open)) {
@@ -418,7 +418,7 @@ export const closePositionLots = async (position, lots?: number) => {
   protectionBusy.value.add(symbol)
   try {
     if (usesServerManagedAccount && selectedBroker.value?.brokerName === 'Flattrade') {
-      const needsLedger = () => ownsParent(symbol) ||
+      const needsLedger = () => requiresManagedExit(symbol) ||
         brokerLots.value.some(lot => lot.symbol === symbol && lot.remainingQuantity > 0)
       if (!riskSyncAvailable.value && !needsLedger()) await syncRiskRules()
       if (needsLedger() || !riskSyncAvailable.value) return await exitLotCount(position, lots)

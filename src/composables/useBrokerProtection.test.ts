@@ -97,6 +97,24 @@ it('fills only missing scopes on a mixed parent and preserves a rejected lot err
   expect(toastMessage.value).toMatch(/0\/1.*Lot identity not verified/)
 })
 
+it('toggles all lot broker stops without replacing the separate symbol rule', async () => {
+  lotWiseSymbols.value.add(symbol)
+  riskRules.value = { [symbol]: rule }
+  snapshot = { ...snapshot, rules: [rule], lotWiseSymbols: [symbol] }
+  const patch = vi.spyOn(axios, 'patch').mockResolvedValue({ data: {} })
+  await changePositionTrailing(symbol)
+  expect(patch).toHaveBeenLastCalledWith(expect.stringMatching(/\/lots\/entry%2FA\/protection$/),
+    expect.objectContaining({ targetTrailing: true }))
+  expect(patch).not.toHaveBeenCalledWith(expect.stringMatching(/\/risk\/rules\//), expect.anything())
+
+  brokerStops.value = [stop]
+  snapshot.brokerStops = [stop]
+  await changePositionTrailing(symbol)
+  expect(patch).toHaveBeenLastCalledWith(expect.stringMatching(/\/lots\/entry%2FA\/protection$/),
+    { targetTrailing: false, monitor: 'server' })
+  expect(riskRules.value[symbol]).toMatchObject(rule)
+})
+
 it('edits only the requested broker level and does not display the requested level before confirmation', async () => {
   brokerStops.value = [stop]
   snapshot = { ...snapshot, brokerStops: [stop], lotWiseSymbols: [symbol] }

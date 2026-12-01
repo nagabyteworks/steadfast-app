@@ -54,9 +54,12 @@ const positive = (value: unknown, name: string) => {
   return points
 }
 
-const level = (entry, side, points, direction) =>
-  Number((positive(entry, 'entry price') + direction * (side === 'long' || side === 'BUY' ? 1 : -1) *
+const level = (entry, side, points, direction) => {
+  const price = Number((positive(entry, 'entry price') + direction * (side === 'long' || side === 'BUY' ? 1 : -1) *
     positive(points, 'distance in points')).toFixed(2))
+  if (price <= 0) throw new Error(`Reduce the ${direction < 0 ? 'stop-loss' : 'target'} distance in points; the resulting price must be above zero.`)
+  return price
+}
 
 const lotPatch = (lot, enabled: boolean) => enabled ? {
   targetTrailing: true, monitor: currentMonitor(), trailPoints: positive(targetTrailValue.value, 'trailing step'),
@@ -80,7 +83,9 @@ export const changeBrokerLevel = (symbol: string, lotId: string | null, field: '
   })
 
 export const changeLotTrailing = (lot) => change(lot.symbol, async () => {
-  if (!lotWiseSymbols.value.has(lot.symbol) || stopFor(lot.symbol) || !isLotExitable(lot)) return
+  if (!lotWiseSymbols.value.has(lot.symbol)) throw new Error("Enable Lot-wise before changing a lot's target trailing.")
+  if (stopFor(lot.symbol)) throw new Error('Disable symbol target trailing and wait for broker cancellation first.')
+  if (!isLotExitable(lot)) throw new Error("Wait for this lot's pending exit to finish before changing protection.")
   const persisted = openBrokerLots(lot.symbol).find(item => item.lotId === lot.lotId)
   if (!persisted) throw new Error('Refresh the lot ledger before enabling protection.')
   await updateLotProtection(lot.lotId, lotPatch(persisted, !stopFor(lot.symbol, lot.lotId)))
@@ -96,26 +101,18 @@ export const changePositionTrailing = (symbol: string) => change(symbol, async (
     const lots = openBrokerLots(symbol)
     if (!lots.length) throw new Error('No open lots available. Refresh the lot ledger.')
     const missing = lots.filter(lot => !stopFor(symbol, lot.lotId))
-    if (rule?.mode === 'target_trail' && (!missing.length || missing.length === lots.length)) {
-      await disableRule()
-      return
-    }
-    // With no outstanding scopes the server can reconcile and configure all opening fills together.
-    if (stopsFor(symbol).length) {
-      const enabled = missing.length > 0
-      // Validate the entire selection before submitting any changes. Stop on first rejection.
-      const changes = (enabled ? missing : lots).map(lot => [lot.lotId, lotPatch(lot, enabled)] as const)
-      let updated = 0
-      for (const [lotId, patch] of changes) {
-        try {
-          await updateLotProtection(lotId, patch)
-          updated++
-        } catch (error) {
-          throw new Error(`${updated}/${changes.length} lot change(s) acknowledged. ${error.response?.data?.message || 'Refresh broker status.'}`)
-        }
+    const enabled = missing.length > 0
+    const changes = (enabled ? missing : lots).map(lot => [lot.lotId, lotPatch(lot, enabled)] as const)
+    let updated = 0
+    for (const [lotId, patch] of changes) {
+      try {
+        await updateLotProtection(lotId, patch)
+        updated++
+      } catch (error) {
+        throw new Error(`${updated}/${changes.length} lot change(s) acknowledged. ${error.response?.data?.message || 'Refresh broker status.'}`)
       }
-      return
     }
+    return
   }
 
   if (stopFor(symbol) || rule?.mode === 'target_trail') {

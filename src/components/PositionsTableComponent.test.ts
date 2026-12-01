@@ -2,6 +2,7 @@
 /* global jsdom */
 import { afterEach, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { nextTick } from 'vue'
 import PositionsTableComponent from './PositionsTableComponent.vue'
 
 
@@ -14,8 +15,14 @@ import {
   selectedBroker,
   stoplosses
 } from '@/stores/globalStore'
-import { expandedPositionSymbols, brokerLots } from '@/composables/useLotPositions'
+import { brokerLots } from '@/composables/useLotPositions'
 import { brokerStops, lotWiseSymbols } from '@/stores/brokerProtection'
+
+vi.mock('@/api/lots', () => ({
+  updateLotProtection: vi.fn(async (lotId, patch) => ({
+    lot: { ...brokerLots.value.find(lot => lot.lotId === lotId), ...patch }
+  }))
+}))
 
 const originalState = {
   positions: flatTradePositionBook.value,
@@ -33,11 +40,9 @@ afterEach(() => {
   reconciliationRequired.value = originalState.reconciliation
   riskRules.value = originalState.rules
   selectedBroker.value = originalState.broker
-  expandedPositionSymbols.value = new Set()
   lotWiseSymbols.value.clear()
   brokerStops.value = []
   brokerLots.value = []
-  localStorage.removeItem('expandedPositionSymbols')
 })
 
 it('keeps table cells compact and exposes broker status in the trailing control tooltip', async () => {
@@ -54,14 +59,16 @@ it('keeps table cells compact and exposes broker status in the trailing control 
   expect(headers).not.toContain('Type')
   expect(headers[headers.indexOf('Target') + 1]).toBe('Target trailing')
   expect(wrapper.find('[aria-label="Lot-wise"]').attributes('disabled')).toBeDefined()
-  expect(wrapper.findAll('.lot-position-row')).toHaveLength(0)
-  await wrapper.get('[aria-label="Expand lots"]').trigger('click')
+  expect(wrapper.find('[aria-label="Expand lots"]').exists()).toBe(false)
+  expect(wrapper.findAll('.lot-position-row')).toHaveLength(1)
   for (const selector of ['.lot-position-row', '.lot-mobile-row']) {
     const row = wrapper.get(selector)
     expect(row.text()).toContain('Check status')
     expect(row.text()).not.toContain('Recorded:')
     expect(row.text()).not.toContain('Per lot')
     expect(row.text()).not.toContain('Target trailing:')
+    expect(row.text()).toContain('Check broker')
+    expect(row.text()).not.toContain('90')
     expect(row.get('[aria-label="Target trailing"]').attributes('title'))
       .toMatch(/uncertain · #A101.*Trigger 90.*Target 110.*Step 3/)
   }
@@ -102,7 +109,7 @@ it('keeps reconciliation details out of the positions table', () => {
   expect(wrapper.text()).not.toContain('opening fill unavailable')
 })
 
-it('expands an aggregated position into independent lot rows', async () => {
+it('automatically expands confirmed lot-wise symbols and collapses them when lot-wise is off', async () => {
   selectedBroker.value = { brokerName: 'Flattrade' }
   flatTradePositionBook.value = [{
     tsym: 'NIFTYCE', netqty: '225', netavgprc: '100', lp: '105',
@@ -120,14 +127,16 @@ it('expands an aggregated position into independent lot rows', async () => {
   })
   expect(wrapper.text()).not.toContain('Lot 1')
 
-  await wrapper.find('[aria-label="Expand lots"]').trigger('click')
+  lotWiseSymbols.value.add('NIFTYCE')
+  await nextTick()
 
   expect(wrapper.text()).toContain('Lot 1')
   expect(wrapper.text()).toContain('Lot 2')
   expect(wrapper.text()).toContain('Lot 3')
   expect(wrapper.findAll('.lot-position-row')).toHaveLength(3)
 
-  await wrapper.find('[aria-label="Collapse lots"]').trigger('click')
+  lotWiseSymbols.value.delete('NIFTYCE')
+  await nextTick()
 
   expect(wrapper.text()).not.toContain('Lot 1')
   expect(wrapper.findAll('.lot-position-row')).toHaveLength(0)
@@ -147,6 +156,10 @@ it('offers the stop-loss and target add buttons for a position without a synced 
   const addButtons = wrapper.findAll('tbody tr:first-child button').filter((button) => button.text() === '➕')
 
   expect(addButtons).toHaveLength(2)
+  const cells = wrapper.get('tbody tr').findAll('td')
+  expect(cells[5].text()).toBe('➕')
+  expect(cells[7].text()).toBe('➕')
+  expect(cells[0].findAll('button')).toHaveLength(0)
 })
 
 it('exits a chosen number of lots and keeps each lot\'s own stop-loss and target', async () => {
@@ -162,7 +175,7 @@ it('exits a chosen number of lots and keeps each lot\'s own stop-loss and target
     stopLoss: null, target: null, legacy: false, ...overrides
   })
   brokerLots.value = [lot('L1', { stopLoss: 90 }), lot('L2', { status: 'EXIT_PENDING' }), lot('L3', { target: 120 })]
-  expandedPositionSymbols.value = new Set(['NIFTYCE'])
+  lotWiseSymbols.value.add('NIFTYCE')
 
   const wrapper = mount(PositionsTableComponent, {
     props: { positions: flatTradePositionBook.value, selectedBroker: selectedBroker.value }
@@ -183,7 +196,7 @@ it('exits a chosen number of lots and keeps each lot\'s own stop-loss and target
   brokerLots.value = []
 })
 
-it('marks a lot stop-loss as overridden while the position has its own', async () => {
+it('keeps lot levels visible and independent from the symbol levels in lot-wise mode', async () => {
   selectedBroker.value = { brokerName: 'Flattrade' }
   flatTradePositionBook.value = [{
     tsym: 'NIFTYCE', netqty: '75', netavgprc: '100', lp: '105', exch: 'NFO', prd: 'M', rpnl: '0', ls: '75'
@@ -193,7 +206,7 @@ it('marks a lot stop-loss as overridden while the position has its own', async (
     lotId: 'NIFTYCE:A1:L1', symbol: 'NIFTYCE', exchange: 'NFO', productType: 'M', side: 'long', quantity: 75,
     remainingQuantity: 75, entryAveragePrice: 100, status: 'OPEN', stopLoss: 90, target: 120, legacy: false
   }]
-  expandedPositionSymbols.value = new Set(['NIFTYCE'])
+  lotWiseSymbols.value.add('NIFTYCE')
   const lotLevels = () => {
     const wrapper = mount(PositionsTableComponent, {
       props: { positions: flatTradePositionBook.value, selectedBroker: selectedBroker.value }
@@ -204,8 +217,25 @@ it('marks a lot stop-loss as overridden while the position has its own', async (
   stoplosses.value = {}
   expect(lotLevels()).toEqual([])
   stoplosses.value = { NIFTYCE: 95 }
-  expect(lotLevels()).toEqual(['90'])
+  expect(lotLevels()).toEqual([])
 
   stoplosses.value = {}
   brokerLots.value = []
+})
+
+it('keeps symbol add controls available beside independently protected lots', async () => {
+  selectedBroker.value = { brokerName: 'Flattrade' }
+  flatTradePositionBook.value = [{ tsym: 'NIFTYCE', netqty: '75', lp: 100, exch: 'NFO', prd: 'M' }]
+  stoplosses.value = {}
+  lotWiseSymbols.value.add('NIFTYCE')
+  brokerStops.value = [{
+    symbol: 'NIFTYCE', lotId: 'L1', state: 'armed', trigger: 90, target: 120, step: 5, orderId: 'S1'
+  }]
+  const wrapper = mount(PositionsTableComponent, {
+    props: { positions: flatTradePositionBook.value, selectedBroker: selectedBroker.value }
+  })
+  await wrapper.get('[aria-label="Set symbol stop-loss"]').trigger('click')
+  await wrapper.get('[aria-label="Set symbol target"]').trigger('click')
+  expect(wrapper.emitted('set-stoploss')[0]).toEqual([expect.objectContaining({ tsym: 'NIFTYCE' }), 'static'])
+  expect(wrapper.emitted('set-target')[0]).toEqual([expect.objectContaining({ tsym: 'NIFTYCE' })])
 })
