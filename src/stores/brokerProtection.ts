@@ -4,6 +4,7 @@ import { riskRules } from './globalStore'
 export interface BrokerStop {
   symbol: string
   lotId: string | null
+  groupId?: string | null
   trigger: number | null
   target: number | null
   step: number | null
@@ -21,6 +22,8 @@ export const protectionBusy = ref(new Set<string>())
 export const stopsFor = (symbol: string) => brokerStops.value.filter(stop => stop.symbol === symbol)
 export const stopFor = (symbol: string, lotId: string | null = null) =>
   brokerStops.value.find(stop => stop.symbol === symbol && stop.lotId === lotId)
+export const stopForGroup = (symbol: string, groupId: string) =>
+  brokerStops.value.find(stop => stop.symbol === symbol && stop.groupId === groupId)
 export const ownsParent = (symbol: string) =>
   !!stopFor(symbol)
 export const requiresManagedExit = (symbol: string) =>

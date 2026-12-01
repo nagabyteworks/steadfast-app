@@ -65,7 +65,7 @@ it('uses the selected option price for limit-at-LTP and rejects unavailable pric
   expect(() => prepareOrderPayload('BUY', 'CALL', strike, 'NFO')).toThrow('Current option price is unavailable')
 })
 
-it('does not report positions closed when the trading gate rejects the close order', async () => {
+it('does not report positions closed when the managed exit gate rejects the request', async () => {
   selectedBroker.value = { brokerName: 'Flattrade', clientId: 'test-user' }
   selectedMasterSymbol.value = 'NIFTY'
   selectedExchange.value = 'NFO'
@@ -77,7 +77,7 @@ it('does not report positions closed when the trading gate rejects the close ord
 
   await closeAllPositions()
 
-  expect(toastMessage.value).toMatch(/failed to place order/i)
+  expect(toastMessage.value).toBe('Trading is disabled')
 })
 
 it('closes Flattrade positions with a marketable limit order', async () => {
@@ -92,13 +92,15 @@ it('closes Flattrade positions with a marketable limit order', async () => {
   expect(post.mock.calls[0][2]?.headers).not.toHaveProperty('X-Steadfast-Target-Trail')
 })
 
-it.each(['selected', 'close-all', 'count'])('routes %s through managed exit even without a loaded lot ledger', async action => {
+it.each(['selected', 'close-all', 'count', 'unprotected'])('routes %s through managed exit even without a loaded lot ledger', async action => {
   const position = { tsym: 'NIFTYCE', netqty: '150', prd: 'M', exch: 'NFO', ls: '75' }
   flatTradePositionBook.value = [position]
   positionLTPs.value = { NIFTYCE: 110 }
   selectedFlattradePositionsSet.value = new Set([position.tsym])
   if (action === 'selected') lotWiseSymbols.value.add(position.tsym)
-  else brokerStops.value = [{ symbol: position.tsym, lotId: null, orderId: '23', state: 'armed', trigger: 90, target: 120, step: 5 }]
+  else if (action !== 'unprotected') {
+    brokerStops.value = [{ symbol: position.tsym, lotId: null, orderId: '23', state: 'armed', trigger: 90, target: 120, step: 5 }]
+  }
   const post = vi.spyOn(axios, 'post').mockImplementation(async url => {
     if (url.endsWith('/lots/exit')) return { data: { requested: 2, submitted: 1 } }
     if (url.endsWith('/lots/sync')) return { data: { lots: [] } }
@@ -106,7 +108,8 @@ it.each(['selected', 'close-all', 'count'])('routes %s through managed exit even
   })
   if (action === 'selected') await closeSelectedPositions()
   else if (action === 'close-all') await closeAllPositions()
-  else await closePositionLots(position, 2)
+  else if (action === 'count') await closePositionLots(position, 2)
+  else await closePositionLots(position)
   expect(post.mock.calls.filter(([url]) => url.endsWith('/lots/exit'))).toEqual([[expect.stringMatching(/\/lots\/exit$/),
     { symbol: position.tsym, exchange: 'NFO', productType: 'M', ltp: 110, ...(action === 'count' ? { lots: 2 } : { all: true }) }]])
   expect(post.mock.calls.some(([url]) => url.endsWith('/placeOrder'))).toBe(false)

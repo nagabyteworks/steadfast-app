@@ -48,7 +48,6 @@ import {
 } from '@/stores/globalStore'
 
 import { brokerStatus } from '@/composables/useBrokerFunctions'
-import { applyWebSocketRiskProgress } from '@/composables/useRiskManagement'
 
 // Trade Configuration Composables
 import { getExchangeSegment } from '@/composables/useTradeConfiguration'
@@ -256,10 +255,6 @@ export const connectWebSocket = () => {
 export const handleWebSocketMessage = (event) => {
   try {
     const data = JSON.parse(event.data)
-    if (data.type === 'risk_progress') {
-      applyWebSocketRiskProgress(data.rules)
-      return
-    }
     if (data.type === 'stream_health' && data.status && typeof data.status === 'object') {
       brokerStreamHealth.value = data.status
       const lastTickAt = Date.parse(data.status.lastTickAt)

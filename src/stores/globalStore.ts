@@ -141,48 +141,14 @@ export const closePositionsTarget = ref(
   JSON.parse(localStorage.getItem('closePositionsTarget') || 'false')
 )
 
-export const stoplosses = useLocalStorage<Record<string, number | null>>('stoplosses', {})
-export const targets = useLocalStorage<Record<string, number | null>>('targets', {})
-export const trailingStoplosses = useLocalStorage<Record<string, number | null>>('trailingStoplosses', {})
-
-export const enableStoploss = useLocalStorage('enableStoploss', true)
 export const stoplossValue = useLocalStorage('stoplossValue', 20)
-export const enableTarget = useLocalStorage('enableTarget', true)
 export const targetValue = useLocalStorage('targetValue', 20)
-export const enableTrailingStoploss = useLocalStorage('enableTrailingStoploss', false)
-export const enableTargetTrail = useLocalStorage('enableTargetTrail', true)
 export const targetTrailValue = useLocalStorage('targetTrailValue', 10)
-export const useUiTriggers = useLocalStorage('useUiTriggers', false)
-watch([enableTargetTrail, useUiTriggers], ([trailing, browser]) => {
-  if (trailing && browser) useUiTriggers.value = false
-}, { immediate: true, flush: 'sync' })
 // Server-side stop-loss/target rules keyed by trading symbol.
 export const riskRules = ref<Record<string, RiskRule>>({})
 export const reconciliationRequired = ref<Record<string, ReconciliationRecord>>({})
 export const riskSyncAvailable = ref(false)
 export const reconciliationStatus = ref<ReconciliationStatus | null>(null)
-
-// Trailing stop-loss and target trailing are alternatives. Target trailing needs both the
-// predefined stop-loss and target, so enabling it switches them on and disabling either
-// of them switches target trailing off.
-watch(enableTrailingStoploss, (enabled) => {
-  if (enabled) {
-    enableTargetTrail.value = false
-    enableStoploss.value = true
-  }
-})
-watch(enableTargetTrail, (enabled) => {
-  if (!enabled) return
-  enableStoploss.value = true
-  enableTarget.value = true
-  enableTrailingStoploss.value = false
-})
-watch(enableTarget, (enabled) => {
-  if (!enabled) enableTargetTrail.value = false
-})
-watch(enableStoploss, (enabled) => {
-  if (!enabled) enableTargetTrail.value = false
-})
 
 export const symbolData = reactive<Record<TradingSymbol, {
   exchangeCode: string;

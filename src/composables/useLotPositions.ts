@@ -1,4 +1,4 @@
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import {
   flatTradePositionBook,
   shoonyaPositionBook,
@@ -7,18 +7,13 @@ import {
   positionLTPs,
   selectedBroker,
   quantities,
-  useUiTriggers,
-  stoplosses,
-  trailingStoplosses,
-  targets,
-  riskSyncAvailable,
   toastMessage,
   showToast,
-  riskRules
+  currentTime
 } from '@/stores/globalStore'
-import { fetchLots, syncLots, triggerLot, updateLotProtection, exitLots, exitLot } from '@/api/lots'
-import { currentMonitor, syncRiskRules } from '@/composables/useRiskManagement'
-import { lotWiseSymbols, ownsLot, protectionBusy, stopFor, stopsFor } from '@/stores/brokerProtection'
+import { fetchLots, syncLots, updateLotProtection, exitLots, exitLot } from '@/api/lots'
+import { syncRiskRules } from '@/composables/useRiskManagement'
+import { ownsLot, protectionBusy } from '@/stores/brokerProtection'
 
 export const brokerLots = ref([])
 let latestRead = 0
@@ -216,59 +211,53 @@ export const lotPositionsBySymbol = computed(() => {
   }))
 })
 
-// The position-level rule has priority: while it sets a stop-loss (fixed or trailing) the lots' own
-// stop-losses are ignored, and while it sets a target the lots' targets are ignored.
-export const parentOverrides = (symbol) => ({
-  stopLoss: !lotWiseSymbols.value.has(symbol) && (stoplosses.value[symbol] != null || trailingStoplosses.value[symbol] != null),
-  target: !lotWiseSymbols.value.has(symbol) && targets.value[symbol] != null,
-})
-
-const lotTriggerInFlight = new Set()
-export const checkLotProtectionTriggers = async () => {
-  // Server-monitored lots are triggered by the WebSocket service, never from this tab.
-  if (!useUiTriggers.value || !riskSyncAvailable.value) return
-  for (const lot of brokerLots.value) {
-    if (protectionBusy.value.has(lot.symbol)) continue
-    const lotWise = lotWiseSymbols.value.has(lot.symbol) || stopsFor(lot.symbol).length > 0
-    const parent = riskRules.value[lot.symbol]
-    const activeParent = lotWise && parent?.status === 'armed' && parent.mode !== 'target_trail' ? parent : null
-    const brokerManaged = ownsLot(lot.symbol, lot.lotId) || lot.targetTrailing
-    const row = stopFor(lot.symbol, lot.lotId)
-    if (brokerManaged && !activeParent && (row?.step != null || lot.target == null) || stopFor(lot.symbol)) continue
-    if ((activeParent?.monitor ?? lot.monitor) !== 'ui') continue
-    if (lot.status === 'EXIT_PENDING' || lot.status === 'EXIT_PARTIALLY_FILLED' ||
-        lot.status === 'EXIT_COMPLETED' || lot.remainingQuantity <= 0 ||
-        (!lot.protectionEnabled && !activeParent)) continue
-    const ltp = Number(positionLTPs.value[lot.symbol])
-    if (!Number.isFinite(ltp) || ltp <= 0 || lotTriggerInFlight.has(lot.lotId)) continue
-    const overridden = parentOverrides(lot.symbol)
-    const first = (own, parentLevel, stop) => {
-      if (own == null) return parentLevel ?? null
-      if (parentLevel == null) return own
-      return (lot.side === 'long') === stop ? Math.max(own, parentLevel) : Math.min(own, parentLevel)
+export const groupedLotPositionsBySymbol = computed(() => {
+  const grouped = {}
+  for (const [symbol, lots] of Object.entries(lotPositionsBySymbol.value)) {
+    const groups = new Map()
+    for (const lot of lots) {
+      if (lot.remainingQuantity <= 0 && (!lot.exitTimestamp || currentTime.value - lot.exitTimestamp > 60_000)) continue
+      const groupId = lot.entryOrderId || `legacy:${lot.lotId}`
+      const members = groups.get(groupId) || []
+      members.push(lot)
+      groups.set(groupId, members)
     }
-    const ownStop = brokerManaged || !lot.protectionEnabled ? null : lot.stopLoss
-    const ownTarget = !lot.protectionEnabled || row?.step != null ? null : lot.target
-    const stopLoss = activeParent ? first(ownStop, activeParent.slPrice, true)
-      : brokerManaged || overridden.stopLoss ? null : ownStop
-    const target = activeParent ? first(ownTarget, activeParent.targetPrice, false)
-      : !lotWise && overridden.target ? null : ownTarget
-    const sign = lot.side === 'long' ? 1 : -1
-    let reason = null
-    if (stopLoss != null && sign * (ltp - Number(stopLoss)) <= 0) reason = 'Stop-loss'
-    else if (target != null && sign * (ltp - Number(target)) >= 0) reason = 'Target'
-    if (!reason) continue
-    lotTriggerInFlight.add(lot.lotId)
-    try {
-      await triggerLot(lot.lotId, { reason, ltp })
-      await syncLotLedger()
-    } catch (error) {
-      notify(error.response?.data?.message || `${lot.symbol}: Unable to confirm the lot exit. Refresh broker orders before retrying.`)
-    } finally {
-      lotTriggerInFlight.delete(lot.lotId)
-    }
+    grouped[symbol] = [...groups.entries()].map(([groupId, members]) => {
+      const representative = members.find(lot => lot.remainingQuantity > 0) || members[0]
+      const quantity = members.reduce((sum, lot) => sum + Number(lot.quantity || 0), 0)
+      const remainingQuantity = members.reduce((sum, lot) => sum + Number(lot.remainingQuantity || 0), 0)
+      const closedQuantity = quantity - remainingQuantity
+      const exitValue = members.reduce((sum, lot) => sum +
+        Number(lot.exitAveragePrice || 0) * (Number(lot.quantity || 0) - Number(lot.remainingQuantity || 0)), 0)
+      const commonLevel = (field) => members.every(lot => lot[field] === members[0][field])
+        ? members[0][field] ?? null
+        : null
+      return {
+        ...representative,
+        groupId,
+        groupLotIds: members.map(lot => lot.lotId),
+        lotCount: members.length,
+        quantity,
+        remainingQuantity,
+        entryAveragePrice: quantity
+          ? members.reduce((sum, lot) => sum + Number(lot.entryAveragePrice || 0) * Number(lot.quantity || 0), 0) / quantity
+          : null,
+        exitAveragePrice: closedQuantity ? exitValue / closedQuantity : null,
+        stopLoss: commonLevel('stopLoss'),
+        target: commonLevel('target'),
+        realizedPnl: members.reduce((sum, lot) => sum + Number(lot.realizedPnl || 0), 0),
+        unrealizedPnl: members.reduce((sum, lot) => sum + Number(lot.unrealizedPnl || 0), 0),
+        status: remainingQuantity > 0
+          ? members.some(lot => ['EXIT_PENDING', 'EXIT_PARTIALLY_FILLED', 'EXIT_COMPLETED'].includes(lot.status))
+            ? 'EXIT_PENDING'
+            : representative.status
+          : 'closed',
+        exitTimestamp: Math.max(...members.map(lot => Number(lot.exitTimestamp || 0))) || null,
+      }
+    })
   }
-}
+  return grouped
+})
 
 const notify = (message) => {
   toastMessage.value = message
@@ -280,7 +269,7 @@ export const isLotExitable = (lot) => lot.remainingQuantity > 0 && !isExitInFlig
 
 // Lots of a position that can still be exited; positions without lot records count whole contract lots.
 export const exitableLotCount = (position) => {
-  const lots = lotPositionsBySymbol.value[position.tsym] || []
+  const lots = groupedLotPositionsBySymbol.value[position.tsym] || []
   if (lots.some(lot => lot.remainingQuantity > 0)) return lots.filter(isLotExitable).length
   const lotSize = Number(position.ls)
   const quantity = Math.abs(Number(position.netqty ?? position.netQty ?? 0))
@@ -323,13 +312,13 @@ export const exitLotCount = async (position, lots?: number) => {
       return false
     }
     const complete = result.submitted > 0 && result.submitted === result.requested
-    message = `${position.tsym}: ${result.submitted} of ${result.requested} lot exit(s) acknowledged.${complete ? '' : ' Check broker status before retrying.'}`
+    message = `${position.tsym}: ${result.submitted} of ${result.requested} lot-group exit(s) acknowledged.${complete ? '' : ' Check broker status before retrying.'}`
     return complete
   } catch (error) {
     const body = error.response?.data
     message = body?.message || 'Lot exit status uncertain. Check broker status before retrying.'
     if (Number.isSafeInteger(body?.submitted) && Number.isSafeInteger(body?.requested)) {
-      message = `${position.tsym}: ${body.submitted} of ${body.requested} lot exit(s) acknowledged. ${message}`
+      message = `${position.tsym}: ${body.submitted} of ${body.requested} lot-group exit(s) acknowledged. ${message}`
     }
     return false
   } finally {
@@ -344,7 +333,7 @@ export const exitSingleLot = async (lot) => {
   try {
     const ltp = Number(positionLTPs.value[lot.symbol])
     await exitLot(lot.lotId, Number.isFinite(ltp) && ltp > 0 ? ltp : null)
-    notify(`${lot.symbol}: lot exit acknowledged; fill not confirmed.`)
+    notify(`${lot.symbol}: lot-group exit acknowledged; fill not confirmed.`)
   } catch (error) {
     notify(error.response?.data?.message || 'Lot exit status uncertain. Check broker status before retrying.')
   } finally {
@@ -352,13 +341,3 @@ export const exitSingleLot = async (lot) => {
     protectionBusy.value.delete(lot.symbol)
   }
 }
-
-// Moves every protected lot to the monitor chosen with the SL/Target Monitor switch.
-watch([useUiTriggers, () => brokerLots.value.length], () => {
-  const monitor = currentMonitor()
-  for (const lot of brokerLots.value) {
-    if (lot.remainingQuantity > 0 && lot.monitor !== monitor && (lot.stopLoss != null || lot.target != null)) {
-      void saveLotProtection(lot.lotId, { monitor })
-    }
-  }
-})

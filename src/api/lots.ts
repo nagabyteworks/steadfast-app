@@ -10,8 +10,6 @@ export const fetchLots = async (symbol = null) => (
 export const syncLots = async () => (await axios.post(`${endpoint}/sync`)).data
 export const updateLotProtection = async (lotId, patch) =>
   (await axios.patch(`${endpoint}/${encodeURIComponent(lotId)}/protection`, patch)).data
-export const triggerLot = async (lotId, trigger) =>
-  (await axios.post(`${endpoint}/${encodeURIComponent(lotId)}/trigger`, trigger)).data
 export const exitLot = async (lotId, ltp) =>
   (await axios.post(`${endpoint}/${encodeURIComponent(lotId)}/exit`, ltp ? { ltp } : {})).data
 export const exitLots = async (payload: {

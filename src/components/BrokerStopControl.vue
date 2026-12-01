@@ -1,33 +1,28 @@
 <template>
-  <button type="button" class="btn btn-outline-secondary btn-xs text-nowrap"
-    aria-label="Broker SL-LMT" :aria-pressed="enabled" :disabled="disabled" :title="details"
-    @click="changeBrokerStop(symbol)">
-    {{ enabled ? 'On' : 'Off' }}
-    <span v-if="rows.length && !confirmed" aria-label="Awaiting broker confirmation">*</span>
-    <span v-else-if="enabled && !confirmed" aria-label="Broker orders not placed">!</span>
-  </button>
+  <span class="text-nowrap" :title="details">
+    {{ riskSyncAvailable ? `${confirmedGroups}/${groups.length} protected` : 'Status unavailable' }}
+  </span>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { brokerStopEnabled, protectionBusy, stopsFor } from '@/stores/brokerProtection'
+import { brokerLots } from '@/composables/useLotPositions'
 import { riskSyncAvailable } from '@/stores/globalStore'
-import { changeBrokerStop, openBrokerLots } from '@/composables/useBrokerProtection'
+import { stopsFor } from '@/stores/brokerProtection'
 
 const props = defineProps<{ symbol: string }>()
-const rows = computed(() => stopsFor(props.symbol))
-const enabled = computed(() => brokerStopEnabled(props.symbol))
-const confirmed = computed(() => riskSyncAvailable.value && rows.value.length > 0 &&
-  rows.value.length === openBrokerLots(props.symbol).length &&
-  rows.value.every(row => row.lotId && row.state === 'armed' && row.orderId))
-const disabled = computed(() => !riskSyncAvailable.value || protectionBusy.value.has(props.symbol) ||
-  rows.value.some(row => row.state !== 'armed' && row.state !== 'working'))
-const details = computed(() => {
-  if (!riskSyncAvailable.value) return 'Broker status unavailable. Refresh before changing SL-LMT.'
-  if (!rows.value.length) return enabled.value
-    ? 'Enabled by default, but no confirmed broker SL-LMT orders. Set an SL trigger or turn Off then On to arm each lot.'
-    : 'Broker SL-LMT is off. Virtual protection remains separate.'
-  return `${rows.value.filter(row => row.state === 'armed' && row.orderId).length}/${openBrokerLots(props.symbol).length} lots confirmed. ` +
-    rows.value.map(row => `${row.lotId ?? 'Legacy symbol stop'}: ${row.state}${row.orderId ? ` #${row.orderId}` : ''}${row.message ? `: ${row.message}` : ''}`).join('; ')
+const groups = computed(() => {
+  const grouped = new Map<string, string[]>()
+  for (const lot of brokerLots.value.filter(item => item.symbol === props.symbol && item.remainingQuantity > 0)) {
+    const id = lot.entryOrderId || `legacy:${lot.lotId}`
+    grouped.set(id, [...(grouped.get(id) ?? []), lot.lotId])
+  }
+  return [...grouped.entries()]
 })
+const confirmedGroups = computed(() => groups.value.filter(([groupId, lotIds]) => {
+  const rows = stopsFor(props.symbol).filter(row => row.groupId === groupId || lotIds.includes(row.lotId))
+  return rows.some(row => row.groupId === groupId && row.state === 'armed' && !!row.orderId) ||
+    rows.length === lotIds.length && rows.every(row => row.state === 'armed' && !!row.orderId)
+}).length)
+const details = computed(() => `${confirmedGroups.value}/${groups.value.length} entry groups have confirmed SL-LMT orders`)
 </script>

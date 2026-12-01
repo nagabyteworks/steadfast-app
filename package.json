@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "test:unit": "vitest",
     "typecheck": "vue-tsc --noEmit",
-    "test:risk:coverage": "vitest run --coverage --coverage.reportOnFailure --coverage.include=src/composables/useRiskManagement.ts --coverage.include=src/composables/useUiRiskTriggers.ts --coverage.reporter=text --coverage.thresholds.perFile --coverage.thresholds.lines=70.01 --coverage.thresholds.statements=70.01 --coverage.thresholds.functions=70.01 --coverage.thresholds.branches=70.01 src/composables/useRiskManagement.test.ts src/composables/useUiRiskTriggers.test.ts src/composables/useDefaultProtectionLifecycle.test.ts",
+    "test:risk:coverage": "vitest run --coverage --coverage.reportOnFailure --coverage.include=src/composables/useRiskManagement.ts --coverage.include=src/composables/useBrokerProtection.ts --coverage.reporter=text --coverage.thresholds.perFile --coverage.thresholds.lines=70.01 --coverage.thresholds.statements=70.01 --coverage.thresholds.functions=70.01 --coverage.thresholds.branches=70.01 src/composables/useRiskManagement.test.ts src/composables/useBrokerProtection.test.ts src/composables/useDefaultProtectionLifecycle.test.ts",
     "test:pnl:coverage": "vitest run --coverage --coverage.reportOnFailure --coverage.include=src/composables/usePnlCalculations.ts --coverage.reporter=text --coverage.thresholds.perFile --coverage.thresholds.lines=90 --coverage.thresholds.statements=90 --coverage.thresholds.functions=90 --coverage.thresholds.branches=90 src/composables/usePnlCalculations.test.ts",
     "lint": "ESLINT_USE_FLAT_CONFIG=false eslint . --ext .vue,.ts,.tsx,.mjs --fix --ignore-path .gitignore",
     "format": "prettier --write src/"

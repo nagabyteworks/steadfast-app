@@ -4,8 +4,8 @@ import { changeBrokerLevel, changeBrokerStop, changeLotTrailing, changeLotWise, 
 import { brokerLots } from './useLotPositions'
 import { brokerStops, brokerStopsDisabledSymbols, lotWiseSymbols, protectionBusy } from '@/stores/brokerProtection'
 import {
-  enableTargetTrail, riskRules, riskSyncAvailable, selectedBroker, stoplossValue, targetTrailValue,
-  targetValue, toastMessage, useUiTriggers,
+  riskRules, riskSyncAvailable, selectedBroker, stoplossValue, targetTrailValue,
+  targetValue, toastMessage,
 } from '@/stores/globalStore'
 
 const symbol = 'NIFTY/CE'
@@ -22,8 +22,6 @@ beforeEach(() => {
   riskRules.value = {}
   lotWiseSymbols.value.clear()
   riskSyncAvailable.value = true
-  useUiTriggers.value = false
-  enableTargetTrail.value = false
   stoplossValue.value = 10
   targetValue.value = 20
   targetTrailValue.value = 5
@@ -33,20 +31,32 @@ beforeEach(() => {
   }))
 })
 
-it('changes the independent SL-LMT preference without changing target trailing and edits all triggers through its own endpoint', async () => {
+it('keeps broker SL-LMT enabled and edits triggers through its own endpoint', async () => {
   const put = vi.spyOn(axios, 'put').mockResolvedValue({ data: { confirmed: false } })
   const patch = vi.spyOn(axios, 'patch').mockResolvedValue({ data: { confirmed: false } })
   snapshot.brokerStopsDisabledSymbols = [symbol]
   await changeBrokerStop(symbol)
-  expect(put).toHaveBeenLastCalledWith(expect.stringMatching(/\/broker-stop\/NIFTY%2FCE$/), { enabled: false, stopPoints: 10 })
+  expect(put).toHaveBeenLastCalledWith(expect.stringMatching(/\/broker-stop\/NIFTY%2FCE$/), { enabled: true, stopPoints: 10 })
   expect(brokerStopsDisabledSymbols.value.has(symbol)).toBe(true)
   snapshot.brokerStopsDisabledSymbols = []
   await changeBrokerStop(symbol)
   expect(put).toHaveBeenLastCalledWith(expect.stringMatching(/\/broker-stop\/NIFTY%2FCE$/), { enabled: true, stopPoints: 10 })
-  expect(enableTargetTrail.value).toBe(false)
   await changeBrokerLevel(symbol, null, 'trigger', 105)
   expect(patch).toHaveBeenLastCalledWith(expect.stringMatching(/\/broker-stop\/NIFTY%2FCE$/), { trigger: 105 })
   expect(brokerStops.value).toEqual([])
+})
+
+it('blocks protection edits until the server snapshot is available and for other brokers', async () => {
+  const put = vi.spyOn(axios, 'put').mockResolvedValue({ data: {} })
+  riskSyncAvailable.value = false
+  await changeBrokerStop(symbol)
+  expect(put).not.toHaveBeenCalled()
+  expect(toastMessage.value).toMatch(/refresh protection status/i)
+
+  riskSyncAvailable.value = true
+  selectedBroker.value = { brokerName: 'Shoonya' }
+  await changeBrokerStop(symbol)
+  expect(put).not.toHaveBeenCalled()
 })
 
 it('waits for the rules snapshot before changing mode; refreshes after a server conflict', async () => {
@@ -70,7 +80,7 @@ it('waits for the rules snapshot before changing mode; refreshes after a server 
   expect(lotWiseSymbols.value.has(symbol)).toBe(true)
 })
 
-it('creates reconciled levels or patches the existing rule without changing global entry defaults', async () => {
+it('creates reconciled levels or updates the existing target-trailing step', async () => {
   const post = vi.spyOn(axios, 'post').mockResolvedValue({ data: {} })
   const patch = vi.spyOn(axios, 'patch').mockResolvedValue({ data: {} })
   await changePositionTrailing(symbol)
@@ -82,11 +92,10 @@ it('creates reconciled levels or patches the existing rule without changing glob
   expect(patch).toHaveBeenLastCalledWith(expect.stringMatching(/\/rules\/NIFTY%2FCE$/), {
     mode: 'target_trail', trailPoints: 5, monitor: 'server', rev: 7,
   })
-  expect(enableTargetTrail.value).toBe(false)
   expect(brokerStops.value).toEqual([])
 })
 
-it('configures and disables an independent short lot using its own confirmed target', async () => {
+it('configures an independent short lot using its own confirmed target without disabling trailing', async () => {
   const patch = vi.spyOn(axios, 'patch').mockResolvedValue({ data: {} })
   lotWiseSymbols.value.add(symbol)
   snapshot = { ...snapshot, lotWiseSymbols: [symbol], brokerStops: [stop] }
@@ -97,11 +106,11 @@ it('configures and disables an independent short lot using its own confirmed tar
   expect(brokerStops.value).toEqual([stop])
   await changeLotTrailing(lot)
   expect(patch).toHaveBeenLastCalledWith(expect.stringMatching(/\/lots\/entry%2FA\/protection$/), {
-    targetTrailing: false, monitor: 'server',
+    targetTrailing: true, stopLoss: 110, target: 85, trailPoints: 5, monitor: 'server',
   })
 })
 
-it('fills only missing scopes on a mixed parent and preserves a rejected lot error', async () => {
+it('refreshes every open lot and preserves a rejected lot error', async () => {
   lotWiseSymbols.value.add(symbol)
   brokerStops.value = [stop]
   vi.mocked(axios.get).mockImplementation(async url => ({
@@ -109,12 +118,12 @@ it('fills only missing scopes on a mixed parent and preserves a rejected lot err
   }))
   const patch = vi.spyOn(axios, 'patch').mockRejectedValue({ response: { data: { message: 'Lot identity not verified' } } })
   await changePositionTrailing(symbol)
-  expect(patch).toHaveBeenCalledTimes(1)
-  expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/lots\/other\/protection$/), expect.objectContaining({ targetTrailing: true }))
-  expect(toastMessage.value).toMatch(/0\/1.*Lot identity not verified/)
+  expect(patch).toHaveBeenCalledOnce()
+  expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/lots\/entry%2FA\/protection$/), expect.objectContaining({ targetTrailing: true }))
+  expect(toastMessage.value).toMatch(/0\/2.*Lot identity not verified/)
 })
 
-it('toggles all lot broker stops without replacing the separate symbol rule', async () => {
+it('keeps all lot broker stops protected without replacing the separate symbol rule', async () => {
   lotWiseSymbols.value.add(symbol)
   riskRules.value = { [symbol]: rule }
   snapshot = { ...snapshot, rules: [rule], lotWiseSymbols: [symbol] }
@@ -128,7 +137,7 @@ it('toggles all lot broker stops without replacing the separate symbol rule', as
   snapshot.brokerStops = [stop]
   await changePositionTrailing(symbol)
   expect(patch).toHaveBeenLastCalledWith(expect.stringMatching(/\/lots\/entry%2FA\/protection$/),
-    { targetTrailing: false, monitor: 'server' })
+    expect.objectContaining({ targetTrailing: true }))
   expect(riskRules.value[symbol]).toMatchObject(rule)
 })
 
@@ -139,4 +148,16 @@ it('edits only the requested broker level and does not display the requested lev
   await changeBrokerLevel(symbol, lot.lotId, 'trigger', 105)
   expect(patch).toHaveBeenCalledWith(expect.stringMatching(/\/entry%2FA\/protection$/), { stopLoss: 105 })
   expect(brokerStops.value[0].trigger).toBe(110)
+})
+
+it('does not edit a stop until its broker order is confirmed', async () => {
+  const pending = { ...stop, state: 'pending', orderId: null }
+  brokerStops.value = [pending]
+  snapshot = { ...snapshot, brokerStops: [pending], lotWiseSymbols: [symbol] }
+  const patch = vi.spyOn(axios, 'patch').mockResolvedValue({ data: {} })
+
+  await changeBrokerLevel(symbol, lot.lotId, 'trigger', 105)
+
+  expect(patch).not.toHaveBeenCalled()
+  expect(toastMessage.value).toMatch(/wait for a confirmed broker stop/i)
 })

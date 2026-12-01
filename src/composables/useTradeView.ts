@@ -134,9 +134,6 @@ import {
   fetchFundLimit
 } from '@/composables/usePositionManagement'
 
-// Risk Management Composables
-import { checkStoplossesAndTargets } from '@/composables/useRiskManagement'
-
 // Market Data Composables
 import {
   fetchTradingData,
@@ -791,26 +788,6 @@ watch(selectedOrderType, (newValue, oldValue) => {
 watch(enableHotKeys, (newValue) => {
   localStorage.setItem('EnableHotKeys', newValue.toString())
 })
-// Modify the existing watcher for positionLTPs
-watch(
-  positionLTPs,
-  (newLTPs, oldLTPs) => {
-    Object.entries(newLTPs).forEach(([tsym, ltp]) => {
-      if (ltp !== oldLTPs[tsym]) {
-        // console.log(`LTP changed for ${tsym}: ${oldLTPs[tsym]} -> ${ltp}`);
-        const position = [...flatTradePositionBook.value, ...shoonyaPositionBook.value].find(
-          (p) => (p.tsym || p.tradingSymbol) === tsym
-        )
-        if (position) {
-          // console.log(`Found position for ${tsym}:`, position);
-          // Check stoplosses and targets immediately when LTP changes
-          checkStoplossesAndTargets()
-        }
-      }
-    })
-  },
-  { deep: true }
-)
 watch(selectedExpiry, (newExpiry) => {
   updateStrikesForExpiry(newExpiry, true)
 })

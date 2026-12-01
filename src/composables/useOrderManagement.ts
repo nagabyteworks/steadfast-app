@@ -23,12 +23,8 @@ import {
   flatOrderBook,
   shoonyaOrderBook,
   selectedExchange,
-  enableStoploss,
-  enableTarget,
-  enableTrailingStoploss,
   stoplossValue,
   targetValue,
-  enableTargetTrail,
   targetTrailValue,
   limitPrice,
   selectedFlattradePositionsSet,
@@ -56,11 +52,10 @@ import {
 
 // Risk Management Composables
 import {
-  scheduleDefaultProtection,
-  checkStoplossesAndTargets, currentMonitor, syncRiskRules
+  syncRiskRules
 } from '@/composables/useRiskManagement'
-import { brokerLots, exitLotCount } from './useLotPositions'
-import { brokerStopEnabled, requiresManagedExit, protectionBusy } from '@/stores/brokerProtection'
+import { exitLotCount } from './useLotPositions'
+import { requiresManagedExit, protectionBusy } from '@/stores/brokerProtection'
 
 const getCurrentLTP = (optionType) => {
   const price = Number(optionType === 'CALL' ? latestCallLTP.value : latestPutLTP.value)
@@ -153,14 +148,14 @@ export const placeOrder = async (transactionType, drvOptionType) => {
       throw new Error('Server-managed live orders are limited to NSE and BSE index derivatives')
     }
 
-    if (enableStoploss.value && (!Number.isFinite(Number(stoplossValue.value)) || Number(stoplossValue.value) <= 0)) {
-      throw new Error('Enabled stop-loss must be greater than zero points')
+    if (!Number.isFinite(Number(stoplossValue.value)) || Number(stoplossValue.value) <= 0) {
+      throw new Error('Stop-loss must be greater than zero points')
     }
-    if (enableTarget.value && (!Number.isFinite(Number(targetValue.value)) || Number(targetValue.value) <= 0)) {
-      throw new Error('Enabled target must be greater than zero points')
+    if (!Number.isFinite(Number(targetValue.value)) || Number(targetValue.value) <= 0) {
+      throw new Error('Target must be greater than zero points')
     }
-    if (enableTargetTrail.value && (!Number.isFinite(Number(targetTrailValue.value)) || Number(targetTrailValue.value) <= 0)) {
-      throw new Error('Enabled target trail must be greater than zero points')
+    if (!Number.isFinite(Number(targetTrailValue.value)) || Number(targetTrailValue.value) <= 0) {
+      throw new Error('Target trailing step must be greater than zero points')
     }
 
     const instrument = quantities.value[selectedMasterSymbol.value]
@@ -184,25 +179,17 @@ export const placeOrder = async (transactionType, drvOptionType) => {
     if (reducing && requiresManagedExit(tsym)) {
       throw new Error('Use the position Exit control to coordinate this exit with its broker protection.')
     }
-    if (reducing && enableTargetTrail.value && fullOrderQuantity > Math.abs(open)) {
+    if (reducing && managed && fullOrderQuantity > Math.abs(open)) {
       throw new Error('Close the existing position before entering the opposite side with target trailing.')
     }
-    const brokerTrailing = managed && !reducing && enableTargetTrail.value
-    if (brokerTrailing && (!enableStoploss.value || !enableTarget.value)) {
-      throw new Error('Target trailing requires both a predefined stop-loss and target')
-    }
-    const brokerProtection = managed && !reducing && (brokerStopEnabled(tsym) || brokerTrailing)
-    if (brokerProtection && enableTrailingStoploss.value && !brokerTrailing) {
-      throw new Error('Turn off SL-LMT before using virtual Trailing Stoploss, or use Target trailing to move broker SL-LMT triggers')
-    }
+    const brokerProtection = managed && !reducing
     if (brokerProtection && (!Number.isFinite(Number(stoplossValue.value)) || Number(stoplossValue.value) <= 0)) {
       throw new Error('Set a positive stop-loss distance for the default-On broker SL-LMT orders')
     }
     const trailHeaders = brokerProtection ? {
       'X-Steadfast-Target-Trail': JSON.stringify({
-        stopPoints: Number(stoplossValue.value), targetPoints: enableTarget.value ? Number(targetValue.value) : null,
-        targetTrailing: brokerTrailing, trailPoints: brokerTrailing ? Number(targetTrailValue.value) : null,
-        monitor: currentMonitor()
+        stopPoints: Number(stoplossValue.value), targetPoints: Number(targetValue.value),
+        targetTrailing: true, trailPoints: Number(targetTrailValue.value), monitor: 'server'
       })
     } : {}
 
@@ -296,10 +283,9 @@ export const placeOrder = async (transactionType, drvOptionType) => {
       return
     }
     const exitTicket = reducing && fullOrderQuantity <= Math.abs(open)
-    if (!brokerProtection && !exitTicket) scheduleDefaultProtection(selectedStrike.tradingSymbol)
-    const protectionArmed = brokerProtection || exitTicket || await checkStoplossesAndTargets()
+    const protectionArmed = brokerProtection || exitTicket
 
-    if (!protectionArmed && (!newPosition || !Number(newPosition.netqty ?? newPosition.netQty))) {
+    if (managed && !protectionArmed && (!newPosition || !Number(newPosition.netqty ?? newPosition.netQty))) {
       toastMessage.value = 'Order accepted; waiting for the Flattrade position before server-side stop-loss/target automation can arm.'
       showToast.value = true
     }
@@ -427,10 +413,8 @@ export const closePositionLots = async (position, lots?: number) => {
   protectionBusy.value.add(symbol)
   try {
     if (usesServerManagedAccount && selectedBroker.value?.brokerName === 'Flattrade') {
-      const needsLedger = () => requiresManagedExit(symbol) ||
-        brokerLots.value.some(lot => lot.symbol === symbol && lot.remainingQuantity > 0)
-      if (!riskSyncAvailable.value && !needsLedger()) await syncRiskRules()
-      if (needsLedger() || !riskSyncAvailable.value) return await exitLotCount(position, lots)
+      if (!riskSyncAvailable.value) await syncRiskRules()
+      return await exitLotCount(position, lots)
     }
     const lotSize = Number(position.ls)
     const quantity = lots != null && lotSize > 0 ? Math.min(Math.abs(netqty), lots * lotSize) : Math.abs(netqty)

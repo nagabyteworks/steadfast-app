@@ -81,13 +81,8 @@
 
           <!-- Predefined Stoploss -->
           <div class="col-6 col-md-4 col-lg-2 mt-md-1 mt-lg-2">
-            <label for="enableStoploss" class="form-label mb-0 small">Predefined Stoploss</label>
+            <label for="stoplossValue" class="form-label mb-0 small">Predefined Stoploss</label>
             <div class="input-group input-group-sm mb-3">
-              <div class="input-group-text">
-                <input class="form-check-input mt-0" type="checkbox" id="enableStoploss"
-                  aria-label="Enable Predefined Stoploss" v-model="enableStoploss"
-                  :class="{ 'border-danger bg-danger': enableStoploss }" />
-              </div>
               <input type="number" class="form-control form-control-sm" style="min-width: 0; max-width: 70px;" id="stoplossValue"
                 aria-label="Predefined Stoploss (points)" v-model="stoplossValue"
                 @wheel.prevent="(e) => handleFormInputMouseScroll(e, { type: 'stoploss' })"
@@ -98,13 +93,8 @@
 
           <!-- Predefined Target -->
           <div class="col-6 col-md-4 col-lg-2 mt-md-1 mt-lg-2">
-            <label for="enableTarget" class="form-label mb-0 small">Predefined Target</label>
+            <label for="targetValue" class="form-label mb-0 small">Predefined Target</label>
             <div class="input-group input-group-sm mb-3">
-              <div class="input-group-text">
-                <input class="form-check-input mt-0" type="checkbox" id="enableTarget"
-                  aria-label="Enable Predefined Target" v-model="enableTarget"
-                  :class="{ 'border-success bg-success': enableTarget }" />
-              </div>
               <input type="number" class="form-control form-control-sm" style="min-width: 0; max-width: 70px;" id="targetValue"
                 aria-label="Predefined Target (points)" v-model="targetValue"
                 @wheel.prevent="(e) => handleFormInputMouseScroll(e, { type: 'target' })"
@@ -114,40 +104,12 @@
           </div>
 
           <div class="col-6 col-md-4 col-lg-2 mt-md-1 mt-lg-2">
-            <label for="enableTrailingStoploss" class="form-label mb-0 small">Trailing Stoploss</label>
-            <div class="form-check form-switch">
-              <input class="form-check-input" type="checkbox" id="enableTrailingStoploss"
-                v-model="enableTrailingStoploss" />
-              <label class="form-check-label small" for="enableTrailingStoploss">
-                {{ enableTrailingStoploss ? 'Enabled' : 'Disabled' }}
-              </label>
-            </div>
-          </div>
-
-          <div class="col-6 col-md-4 col-lg-2 mt-md-1 mt-lg-2">
-            <label for="enableTargetTrail" class="form-label mb-0 small">Target Trailing (new entries)</label>
+            <label for="targetTrailValue" class="form-label mb-0 small">Target Trailing (always on)</label>
             <div class="input-group input-group-sm mb-3">
-              <div class="input-group-text">
-                <input class="form-check-input mt-0" type="checkbox" id="enableTargetTrail"
-                  aria-label="Enable Target Trailing" v-model="enableTargetTrail" />
-              </div>
               <input type="number" class="form-control form-control-sm" style="min-width: 0; max-width: 70px;"
                 id="targetTrailValue" aria-label="Target trailing points" v-model="targetTrailValue"
                 @wheel.prevent="(e) => handleFormInputMouseScroll(e, { type: 'targetTrail' })" />
               <span class="input-group-text">Points</span>
-            </div>
-          </div>
-
-          <div v-if="isServerManaged" class="col-12 col-md-4 col-lg-3 mt-md-1 mt-lg-2">
-            <label for="useUiTriggers" class="form-label mb-0 small"
-              title="Where virtual levels are watched. Broker stop orders do not need this tab to remain open.">Virtual SL / Target Monitor</label>
-            <div class="form-check form-switch"
-              :title="enableTargetTrail ? 'Target Trailing requires Server monitoring' : undefined">
-              <input class="form-check-input" type="checkbox" id="useUiTriggers" v-model="useUiTriggers"
-                :disabled="enableTargetTrail" />
-              <label class="form-check-label small" for="useUiTriggers">
-                {{ !enableTargetTrail && useUiTriggers ? 'Browser (this tab)' : 'Server' }}
-              </label>
             </div>
           </div>
 
@@ -511,11 +473,7 @@
                 :positions="flatTradePositionBook" :selected-broker="selectedBroker"
                 :selected-positions-set="selectedFlattradePositionsSet"
                 @update:selected-positions-set="selectedFlattradePositionsSet = $event"
-                @set-stoploss="(position, type) => setStoploss(position, type)" @remove-stoploss="removeStoploss"
-                @increase-stoploss="increaseStoploss" @decrease-stoploss="decreaseStoploss" @set-target="setTarget"
-                @remove-target="removeTarget" @increase-target="increaseTarget" @decrease-target="decreaseTarget"
-                @edit-stoploss="setStoplossPrice" @edit-target="setTargetPrice" @exit-position="closePositionLots"
-                @set-lot-stoploss="setLotStoploss" @set-lot-target="setLotTarget"
+                @exit-position="closePositionLots"
                 @edit-lot-stoploss="editLotStoploss" @edit-lot-target="editLotTarget" @exit-lot="exitSingleLot" />
 
               <!-- Shoonya Positions -->
@@ -523,17 +481,13 @@
                 :positions="shoonyaPositionBook" :selected-broker="selectedBroker"
                 :selected-positions-set="selectedShoonyaPositionsSet"
                 @update:selected-positions-set="selectedShoonyaPositionsSet = $event"
-                @set-stoploss="(position, type) => setStoploss(position, type)" @remove-stoploss="removeStoploss"
-                @increase-stoploss="increaseStoploss" @decrease-stoploss="decreaseStoploss" @set-target="setTarget"
-                @remove-target="removeTarget" @increase-target="increaseTarget" @decrease-target="decreaseTarget"
-                @edit-stoploss="setStoplossPrice" @edit-target="setTargetPrice" @exit-position="closePositionLots"
-                @set-lot-stoploss="setLotStoploss" @set-lot-target="setLotTarget"
+                @exit-position="closePositionLots"
                 @edit-lot-stoploss="editLotStoploss" @edit-lot-target="editLotTarget" @exit-lot="exitSingleLot" />
 
               <p class="text-warning my-2" role="alert">
-                SL-LMT is On by default and creates one broker stop per lot, independently of target trailing.
-                Check confirmed order IDs; On alone does not confirm protection, and triggered limits may remain unfilled.
-                {{ useUiTriggers ? 'UI monitoring requires this tab to remain open and receive fresh prices.' : 'Server monitoring continues when this page is closed.' }}
+                SL-LMT and server target trailing are mandatory. Each entry order is shown as a lot group; SL-LMT
+                protects the full group and the virtual target is monitored on the server. Check confirmed order IDs;
+                displayed levels do not confirm broker protection, and triggered limits may remain unfilled.
                 Monitoring or exits can fail if the monitor, market-data feed, network or broker is unavailable.
                 Broker order status is synchronized automatically; ACTION REQUIRED appears if recovery cannot safely confirm the state.
               </p>
@@ -653,7 +607,7 @@ import PnlComponent from '@/components/PnlComponent.vue';
 import {
   selectedCallStrike, selectedPutStrike, selectedMasterSymbol, shoonyaPositionBook, flatTradePositionBook, selectedBroker, selectedBrokerName, selectedExchange, selectedProductType,
   toastMessage, showToast,
-  accountRefreshing, accountRefreshedAt, accountRefreshHandler, selectedQuantity, enableStoploss, enableTarget, stoplossValue, targetValue, enableTrailingStoploss, enableTargetTrail, targetTrailValue, useUiTriggers, selectedOrderType, limitPrice, selectedFlattradePositionsSet, selectedShoonyaPositionsSet, enableHotKeys, exchangeSymbols, selectedExpiry, selectedStrike, callStrikes, putStrikes, allSymbolsData,
+  accountRefreshing, accountRefreshedAt, accountRefreshHandler, selectedQuantity, stoplossValue, targetValue, targetTrailValue, selectedOrderType, limitPrice, selectedFlattradePositionsSet, selectedShoonyaPositionsSet, enableHotKeys, exchangeSymbols, selectedExpiry, selectedStrike, callStrikes, putStrikes, allSymbolsData,
   currentTime,
   showLTPRangeBar,
   showOHLCValues,
@@ -701,13 +655,12 @@ import { productTypes, getProductTypeValue, updateAvailableQuantities, orderType
 
 // Order Management Composables
 import { closeAllPositions, cancelPendingOrders, closeSelectedPositions, closePositionLots } from '@/composables/useOrderManagement'
-import { syncLotLedger, checkLotProtectionTriggers, saveLotProtection, exitSingleLot } from '@/composables/useLotPositions'
+import { syncLotLedger, saveLotProtection, exitSingleLot } from '@/composables/useLotPositions'
 import { createPairOrderFlow } from '@/composables/usePairOrderFlow'
 import { isAutoRefreshWindow } from '@/composables/useRefreshWindow'
 
 // Risk Management Composables
-import { checkStoplossesAndTargets, getPositionRiskStatus, setStoploss, removeStoploss, increaseStoploss, decreaseStoploss, setTarget, removeTarget, increaseTarget, decreaseTarget, setStoplossPrice, setTargetPrice, syncRiskRules, currentMonitor } from '@/composables/useRiskManagement'
-import { checkUiRiskTriggers } from '@/composables/useUiRiskTriggers'
+import { getPositionRiskStatus, syncRiskRules } from '@/composables/useRiskManagement'
 
 // Keyboard Shortcuts Composables
 import { handleHotKeys } from '@/composables/useKeyboardShortcuts'
@@ -779,9 +732,9 @@ const lotsText = '1 to 10 contract lots';
 const serverManagedNotice = computed(() =>
   `Server-managed orders place live NSE/BSE index derivatives trades (${lotsText} each). `
   + 'SL-LMT defaults On per symbol, creating one broker stop per verified lot independently of target trailing. '
-  + `Virtual levels are monitored by the ${useUiTriggers.value ? 'browser UI' : 'server'}. `
-  + 'On is a preference, not broker confirmation; verify each order. No daily loss limit is configured. '
-  + 'Triggered exits place live limit orders. Broker order status is synchronized automatically.')
+  + 'Each entry order receives a mandatory aggregate SL-LMT and server-side virtual target trailing. '
+  + 'Verify each broker order and remember a triggered limit may remain unfilled. No daily loss limit is configured. '
+  + 'Broker order status is synchronized automatically.')
 const streamNotice = computed(() =>
   selectedBroker.value?.brokerName === 'Flattrade'
   && (!brokerStreamHealth.value.authenticated || wsConnectionState.value !== 'connected' || marketDataStale.value)
@@ -877,7 +830,6 @@ watch([serverManagedNotice, streamNotice, riskNotices], () => {
   ].filter(Boolean)
 }, { immediate: true })
 let timer;
-let positionCheckInterval;
 let brokerSelectionReady = false;
 
 watch([selectedBroker, brokerStatus], () => {
@@ -891,31 +843,6 @@ watch([selectedBroker, brokerStatus], () => {
 
 let accountRefreshInterval;
 
-const lotLevel = (lot, points, direction) => {
-  const entry = Number(lot.entryAveragePrice)
-  const distance = Number(points)
-  if (!Number.isFinite(entry) || !Number.isFinite(distance) || distance <= 0) return null
-  return Number((entry + direction * (lot.side === 'BUY' ? 1 : -1) * distance).toFixed(2))
-}
-const setLotStoploss = (lot) => {
-  const stopLoss = lotLevel(lot, stoplossValue.value, -1)
-  if (stopLoss === null) {
-    toastMessage.value = 'Enter a valid predefined stop-loss in points.'
-    showToast.value = true
-    return
-  }
-  void saveLotProtection(lot.lotId, { stopLoss, protectionEnabled: true, monitor: currentMonitor() })
-}
-const setLotTarget = (lot) => {
-  const target = lotLevel(lot, targetValue.value, 1)
-  if (target === null) {
-    toastMessage.value = 'Enter a valid predefined target in points.'
-    showToast.value = true
-    return
-  }
-  void saveLotProtection(lot.lotId, { target, protectionEnabled: true, monitor: currentMonitor() })
-}
-// A cleared field removes that level from the lot.
 const editLotStoploss = (lot, price) =>
   void saveLotProtection(lot.lotId, { stopLoss: price == null ? null : Number(price) })
 const editLotTarget = (lot, price) =>
@@ -929,7 +856,6 @@ const refreshAccount = async () => {
     if (selectedBroker.value?.brokerName) {
       await Promise.all([fetchFundLimit(), updateOrdersAndPositions(), syncRiskRules()]);
       await syncLotLedger()
-      await checkLotProtectionTriggers()
     }
     accountRefreshedAt.value = Date.now();
   } catch (error) {
@@ -1019,10 +945,6 @@ onMounted(async () => {
     updateStrikesForExpiry(selectedExpiry.value, true);
   }
   await syncRiskRules();
-  positionCheckInterval = setInterval(() => {
-    checkStoplossesAndTargets();
-    void checkUiRiskTriggers();
-  }, 1000);
   accountRefreshInterval = setInterval(() => {
     if (isAutoRefreshWindow()) void refreshAccount();
   }, 3000);
@@ -1035,9 +957,6 @@ onBeforeUnmount(() => {
   disconnectWebSocket();
 
   clearInterval(timer);
-  if (positionCheckInterval) {
-    clearInterval(positionCheckInterval);
-  }
   clearInterval(accountRefreshInterval);
   accountRefreshHandler.value = null;
   systemNotices.value = [];

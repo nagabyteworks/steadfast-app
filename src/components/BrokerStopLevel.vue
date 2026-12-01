@@ -1,29 +1,56 @@
 <template>
-  <EditableRiskValue v-if="confirmed && riskSyncAvailable && !protectionBusy.has(symbol)" :value="value"
-    :bg-class="field === 'target' ? 'bg-success text-white' : 'bg-danger text-white'"
-    :title="field === 'trigger' ? 'Click to edit the broker SL-LMT trigger; sell limit is trigger minus Rs 1 (buy limit plus Rs 1)' : 'Click to edit'"
-    @commit="price => changeBrokerLevel(symbol, lotId ?? null, field, price)">
-    {{ mixed ? 'Mixed' : value ?? '+' }}
-  </EditableRiskValue>
+  <div v-if="editable && riskSyncAvailable && !protectionBusy.has(symbol)" class="btn-group btn-group-sm">
+    <button class="btn btn-outline-secondary btn-xs" :aria-label="`Decrease ${field} by Rs 1`"
+      @click="changeBy(-1)">−</button>
+    <EditableRiskValue :value="value" :bg-class="field === 'target' ? 'bg-success text-white' : 'bg-danger text-white'"
+      :title="field === 'trigger' ? 'Edit the broker SL-LMT trigger; the limit is offset by Rs 1' : 'Edit the server virtual target'"
+      @commit="price => changeBrokerLevel(symbol, lotId ?? null, field, price, groupId)">
+      {{ mixed ? 'Mixed' : value ?? 'Set' }}
+    </EditableRiskValue>
+    <button class="btn btn-outline-secondary btn-xs" :aria-label="`Increase ${field} by Rs 1`"
+      @click="changeBy(1)">+</button>
+  </div>
   <span v-else-if="row" :title="row.message || `Broker SL-LMT ${row.state}; awaiting confirmation`">
-    {{ confirmed ? row[field] ?? '—' : row.state === 'uncertain' ? 'Check broker' : 'Pending' }}
+    {{ confirmed ? value ?? '—' : row.state === 'uncertain' ? 'Check broker' : 'Pending' }}
   </span>
+  <span v-else-if="value != null">{{ value }}</span>
   <span v-else>—</span>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { protectionBusy, stopFor, stopsFor } from '@/stores/brokerProtection'
+import { protectionBusy, stopFor, stopForGroup, stopsFor } from '@/stores/brokerProtection'
 import { openBrokerLots } from '@/composables/useBrokerProtection'
 import { riskSyncAvailable } from '@/stores/globalStore'
 import { changeBrokerLevel } from '@/composables/useBrokerProtection'
+import { brokerLots } from '@/composables/useLotPositions'
 import EditableRiskValue from './EditableRiskValue.vue'
-const props = defineProps<{ symbol: string; lotId?: string; field: 'trigger' | 'target' }>()
-const rows = computed(() => props.lotId ? [stopFor(props.symbol, props.lotId)].filter(Boolean) : stopsFor(props.symbol))
+const props = defineProps<{ symbol: string; lotId?: string; groupId?: string; memberLotIds?: string[]; field: 'trigger' | 'target' }>()
+const rows = computed(() => {
+  if (props.groupId) {
+    const members = new Set(props.memberLotIds ?? [])
+    return stopsFor(props.symbol).filter(row => row.groupId === props.groupId || members.has(row.lotId))
+  }
+  return props.lotId ? [stopFor(props.symbol, props.lotId)].filter(Boolean) : stopsFor(props.symbol)
+})
 const row = computed(() => rows.value.find(row => row.state !== 'armed') ?? rows.value[0])
 const confirmed = computed(() => rows.value.length > 0 &&
-  (props.lotId || rows.value.some(row => row.lotId === null) || rows.value.length === openBrokerLots(props.symbol).length) &&
-  rows.value.every(row => row.state === 'armed' && !!row.orderId))
+  (props.groupId
+    ? rows.value.some(item => item.groupId === props.groupId) ||
+      rows.value.length === (props.memberLotIds?.length ?? 0)
+    : props.lotId || rows.value.some(item => item.lotId === null) ||
+      rows.value.length === openBrokerLots(props.symbol).length) &&
+  rows.value.every(item => item.state === 'armed' && !!item.orderId))
 const mixed = computed(() => rows.value.some(row => row[props.field] !== rows.value[0]?.[props.field]))
-const value = computed(() => mixed.value ? null : rows.value[0]?.[props.field] ?? null)
+const lot = computed(() => brokerLots.value.find(item => item.lotId === props.lotId))
+const value = computed(() => {
+  const field = props.field === 'trigger' ? 'stopLoss' : 'target'
+  return rows.value.length ? rows.value[0]?.[props.field] ?? null : lot.value?.[field] ?? null
+})
+const editable = computed(() => confirmed.value || !rows.value.length && value.value != null)
+const changeBy = (delta: number) => {
+  if (value.value == null) return
+  void changeBrokerLevel(props.symbol, props.lotId ?? null, props.field,
+    Number((Number(value.value) + delta).toFixed(2)), props.groupId)
+}
 </script>
