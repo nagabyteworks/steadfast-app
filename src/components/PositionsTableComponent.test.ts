@@ -16,7 +16,7 @@ import {
   stoplosses
 } from '@/stores/globalStore'
 import { brokerLots } from '@/composables/useLotPositions'
-import { brokerStops, lotWiseSymbols } from '@/stores/brokerProtection'
+import { brokerStops, brokerStopsDisabledSymbols, lotWiseSymbols } from '@/stores/brokerProtection'
 
 vi.mock('@/api/lots', () => ({
   updateLotProtection: vi.fn(async (lotId, patch) => ({
@@ -43,6 +43,7 @@ afterEach(() => {
   lotWiseSymbols.value.clear()
   brokerStops.value = []
   brokerLots.value = []
+  brokerStopsDisabledSymbols.value.clear()
 })
 
 it('keeps table cells compact and exposes broker status in the trailing control tooltip', async () => {
@@ -58,7 +59,8 @@ it('keeps table cells compact and exposes broker status in the trailing control 
   expect(headers[1]).toBe('Lot-wise')
   expect(headers).not.toContain('Type')
   expect(headers[headers.indexOf('Target') + 1]).toBe('Target trailing')
-  expect(wrapper.find('[aria-label="Lot-wise"]').attributes('disabled')).toBeDefined()
+  expect(wrapper.find('[aria-label="Lot-wise"]').attributes('disabled')).toBeUndefined()
+  expect(headers.slice(4, 7)).toEqual(['Side', 'SL-LMT', 'TSL / SL'])
   expect(wrapper.find('[aria-label="Expand lots"]').exists()).toBe(false)
   expect(wrapper.findAll('.lot-position-row')).toHaveLength(1)
   for (const selector of ['.lot-position-row', '.lot-mobile-row']) {
@@ -85,8 +87,8 @@ it('never shows historical protection levels or broker controls on a flat positi
   const wrapper = mount(PositionsTableComponent, {
     props: { positions: flatTradePositionBook.value, selectedBroker: selectedBroker.value }
   })
-  expect(wrapper.find('tbody tr').findAll('td')[5].text()).toBe('-')
-  expect(wrapper.find('tbody tr').findAll('td')[7].text()).toBe('-')
+  expect(wrapper.find('tbody tr').findAll('td')[6].text()).toBe('-')
+  expect(wrapper.find('tbody tr').findAll('td')[8].text()).toBe('-')
   expect(wrapper.find('[aria-label="Target trailing"]').exists()).toBe(false)
 })
 
@@ -157,8 +159,10 @@ it('offers the stop-loss and target add buttons for a position without a synced 
 
   expect(addButtons).toHaveLength(2)
   const cells = wrapper.get('tbody tr').findAll('td')
-  expect(cells[5].text()).toBe('➕')
-  expect(cells[7].text()).toBe('➕')
+  expect(cells[6].text()).toBe('➕')
+  expect(cells[8].text()).toBe('➕')
+  expect(cells[5].get('[aria-label="Broker SL-LMT"]').attributes('aria-pressed')).toBe('true')
+  expect(cells[5].get('button').attributes('title')).toMatch(/no confirmed/i)
   expect(cells[0].findAll('button')).toHaveLength(0)
 })
 
@@ -223,19 +227,61 @@ it('keeps lot levels visible and independent from the symbol levels in lot-wise 
   brokerLots.value = []
 })
 
-it('keeps symbol add controls available beside independently protected lots', async () => {
+it('edits broker triggers from the symbol SL cell and keeps the separate symbol target available', async () => {
   selectedBroker.value = { brokerName: 'Flattrade' }
   flatTradePositionBook.value = [{ tsym: 'NIFTYCE', netqty: '75', lp: 100, exch: 'NFO', prd: 'M' }]
   stoplosses.value = {}
   lotWiseSymbols.value.add('NIFTYCE')
+  brokerLots.value = [{
+    lotId: 'L1', symbol: 'NIFTYCE', side: 'long', quantity: 75, remainingQuantity: 75,
+    entryAveragePrice: 100, status: 'OPEN'
+  }]
   brokerStops.value = [{
     symbol: 'NIFTYCE', lotId: 'L1', state: 'armed', trigger: 90, target: 120, step: 5, orderId: 'S1'
   }]
   const wrapper = mount(PositionsTableComponent, {
     props: { positions: flatTradePositionBook.value, selectedBroker: selectedBroker.value }
   })
-  await wrapper.get('[aria-label="Set symbol stop-loss"]').trigger('click')
+  const sl = wrapper.get('tbody tr').findAll('td')[6]
+  expect(sl.text()).toBe('90')
+  await sl.get('[role="button"]').trigger('click')
+  expect(sl.get('input').element.value).toBe('90')
   await wrapper.get('[aria-label="Set symbol target"]').trigger('click')
-  expect(wrapper.emitted('set-stoploss')[0]).toEqual([expect.objectContaining({ tsym: 'NIFTYCE' }), 'static'])
   expect(wrapper.emitted('set-target')[0]).toEqual([expect.objectContaining({ tsym: 'NIFTYCE' })])
+})
+
+it('distinguishes default-On intent from all lots confirmed and never implies trailing is enabled by static broker stops', async () => {
+  const symbol = 'NIFTYCE'
+  selectedBroker.value = { brokerName: 'Flattrade' }
+  riskSyncAvailable.value = true
+  riskRules.value = {}
+  flatTradePositionBook.value = [{ tsym: symbol, netqty: '375', lp: 100, exch: 'NFO', prd: 'M' }]
+  brokerLots.value = Array.from({ length: 5 }, (_, i) => ({
+    lotId: `L${i}`, symbol, side: 'long', quantity: 75, remainingQuantity: 75,
+    entryAveragePrice: 100, status: 'OPEN'
+  }))
+  const wrapper = mount(PositionsTableComponent, {
+    props: { positions: flatTradePositionBook.value, selectedBroker: selectedBroker.value }
+  })
+  const control = wrapper.get('tbody [aria-label="Broker SL-LMT"]')
+  expect(control.attributes('aria-pressed')).toBe('true')
+  expect(control.attributes('title')).toContain('no confirmed broker SL-LMT orders')
+  expect(control.find('[aria-label="Broker orders not placed"]').exists()).toBe(true)
+  brokerStops.value = brokerLots.value.map(lot => ({
+    symbol, lotId: lot.lotId, state: 'placing', orderId: `S${lot.lotId}`, trigger: 90, target: null, step: null
+  }))
+  await nextTick()
+  expect(control.attributes('disabled')).toBeDefined()
+  expect(control.find('[aria-label="Awaiting broker confirmation"]').exists()).toBe(true)
+  expect(wrapper.get('tbody tr').findAll('td')[6].text()).toBe('Pending')
+  brokerStops.value = brokerStops.value.map(row => ({ ...row, state: 'armed' }))
+  await nextTick()
+  expect(control.attributes('title')).toContain('5/5 lots confirmed')
+  expect(control.find('span').exists()).toBe(false)
+  expect(wrapper.get('tbody tr').findAll('td')[6].text()).toBe('90')
+  expect(wrapper.get('tbody [aria-label="Target trailing (all lots)"]').text()).toBe('Off')
+  brokerStops.value = brokerStops.value.slice(0, 4)
+  await nextTick()
+  expect(control.find('[aria-label="Awaiting broker confirmation"]').exists()).toBe(true)
+  expect(wrapper.get('tbody tr').findAll('td')[6].text()).toBe('Pending')
 })

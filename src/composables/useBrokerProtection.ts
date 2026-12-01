@@ -1,11 +1,11 @@
-import { createDefaultRiskRule, patchRiskRule, setLotWise } from '@/api/riskRules'
+import { createDefaultRiskRule, editBrokerTriggers, patchRiskRule, setBrokerStop, setLotWise } from '@/api/riskRules'
 import { updateLotProtection } from '@/api/lots'
 import { usesServerManagedAccount } from '@/config/profile'
 import {
   riskRules, riskSyncAvailable, selectedBroker, showToast, stoplossValue, targetTrailValue,
   targetValue, toastMessage,
 } from '@/stores/globalStore'
-import { lotWiseSymbols, protectionBusy, stopFor, stopsFor } from '@/stores/brokerProtection'
+import { brokerStopEnabled, lotWiseSymbols, protectionBusy, stopFor } from '@/stores/brokerProtection'
 import { brokerLots, isLotExitable, refreshBrokerLots } from './useLotPositions'
 import { currentMonitor, syncRiskRules } from './useRiskManagement'
 
@@ -44,8 +44,11 @@ const change = async (symbol: string, operation: () => Promise<void>) => {
 }
 
 export const changeLotWise = (symbol: string) => change(symbol, async () => {
-  if (stopsFor(symbol).length) throw new Error('Disable all outstanding broker stops before changing Lot-wise.')
   await setLotWise(symbol, !lotWiseSymbols.value.has(symbol))
+})
+
+export const changeBrokerStop = (symbol: string) => change(symbol, async () => {
+  await setBrokerStop(symbol, !brokerStopEnabled(symbol), Number(stoplossValue.value))
 })
 
 const positive = (value: unknown, name: string) => {
@@ -69,10 +72,14 @@ const lotPatch = (lot, enabled: boolean) => enabled ? {
 
 export const changeBrokerLevel = (symbol: string, lotId: string | null, field: 'trigger' | 'target', price: number | null) =>
   change(symbol, async () => {
+    if (!lotId && field === 'trigger' && !stopFor(symbol)) {
+      await editBrokerTriggers(symbol, positive(price, 'trigger price'))
+      return
+    }
     const row = stopFor(symbol, lotId)
     if (row?.state !== 'armed' || !row.orderId) throw new Error('Wait for a confirmed broker stop before editing its levels.')
-    if (price == null) throw new Error('Disable target trailing before removing its levels.')
-    const value = positive(price, field)
+    if (price == null && (field === 'trigger' || row.step != null)) throw new Error('Turn off SL-LMT before removing its trigger; turn off target trailing before removing its target.')
+    const value = price == null ? null : positive(price, field)
     if (lotId) {
       await updateLotProtection(lotId, { [field === 'trigger' ? 'stopLoss' : 'target']: value })
     } else {
@@ -88,7 +95,7 @@ export const changeLotTrailing = (lot) => change(lot.symbol, async () => {
   if (!isLotExitable(lot)) throw new Error("Wait for this lot's pending exit to finish before changing protection.")
   const persisted = openBrokerLots(lot.symbol).find(item => item.lotId === lot.lotId)
   if (!persisted) throw new Error('Refresh the lot ledger before enabling protection.')
-  await updateLotProtection(lot.lotId, lotPatch(persisted, !stopFor(lot.symbol, lot.lotId)))
+  await updateLotProtection(lot.lotId, lotPatch(persisted, !stopFor(lot.symbol, lot.lotId)?.step))
 })
 
 export const changePositionTrailing = (symbol: string) => change(symbol, async () => {
@@ -100,7 +107,7 @@ export const changePositionTrailing = (symbol: string) => change(symbol, async (
     await refreshBrokerLots()
     const lots = openBrokerLots(symbol)
     if (!lots.length) throw new Error('No open lots available. Refresh the lot ledger.')
-    const missing = lots.filter(lot => !stopFor(symbol, lot.lotId))
+    const missing = lots.filter(lot => !stopFor(symbol, lot.lotId)?.step)
     const enabled = missing.length > 0
     const changes = (enabled ? missing : lots).map(lot => [lot.lotId, lotPatch(lot, enabled)] as const)
     let updated = 0
@@ -124,11 +131,11 @@ export const changePositionTrailing = (symbol: string) => change(symbol, async (
   if (!rule) {
     await createDefaultRiskRule(symbol, {
       stopPoints: positive(stoplossValue.value, 'stop-loss distance'), targetPoints: positive(targetValue.value, 'target distance'),
-      trailingStop: false, targetTrailing: true, trailPoints, monitor: currentMonitor()
+      trailingStop: false, targetTrailing: true, trailPoints, monitor: 'server'
     })
   } else {
     await patchRiskRule(symbol, {
-      mode: 'target_trail', trailPoints, monitor: currentMonitor(), ...revision,
+      mode: 'target_trail', trailPoints, monitor: 'server', ...revision,
       ...(rule.slPrice == null && { slPrice: positive(level(rule.entry, rule.side, stoplossValue.value, -1), 'stop-loss'), slPoints: Number(stoplossValue.value) }),
       ...(rule.targetPrice == null && { targetPrice: positive(level(rule.entry, rule.side, targetValue.value, 1), 'target') })
     })

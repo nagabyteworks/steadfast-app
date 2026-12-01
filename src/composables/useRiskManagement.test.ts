@@ -1,5 +1,5 @@
 import { nextTick } from 'vue'
-import { brokerStops, lotWiseSymbols } from '@/stores/brokerProtection'
+import { brokerStops, brokerStopsDisabledSymbols, lotWiseSymbols } from '@/stores/brokerProtection'
 import { beforeEach, expect, it, vi } from 'vitest'
 import {
   enableStoploss,
@@ -84,6 +84,7 @@ beforeEach(() => {
   positionLTPs.value = { NIFTYCE: 100 }
   riskRules.value = {}
   brokerStops.value = []
+  brokerStopsDisabledSymbols.value = new Set(['NIFTYCE'])
   lotWiseSymbols.value.clear()
   reconciliationRequired.value = {}
   reconciliationStatus.value = null
@@ -343,6 +344,10 @@ it('removes each fixed level without losing the other, then drops the empty rule
 })
 
 it('never removes broker trailing levels through the optimistic virtual-rule path', () => {
+  brokerStops.value = [{
+    symbol: 'NIFTYCE', lotId: null, state: 'armed', orderId: 'legacy',
+    trigger: 90, target: 120, step: 5
+  }]
   riskRules.value = { NIFTYCE: armed({ mode: 'target_trail', trailPoints: 5 }) }
   removeTarget(position)
   removeStoploss(position)

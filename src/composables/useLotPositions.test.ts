@@ -144,6 +144,20 @@ it('uses the first crossing of separate symbol and lot levels in lot-wise mode',
   expect(triggerLot).toHaveBeenCalledWith('L1', { reason: 'Stop-loss', ltp: 94 })
 })
 
+it('monitors a fixed target through the lot exit path with broker SL-LMT On and Lot-wise Off', async () => {
+  useUiTriggers.value = true
+  brokerLots.value = [lot('L1', { monitor: 'ui', target: 120 })]
+  brokerStops.value = [{
+    symbol: 'NIFTYCE', lotId: 'L1', state: 'armed', trigger: 90, target: 120, step: null, orderId: 'S1'
+  }]
+  positionLTPs.value = { NIFTYCE: 89 }
+  await checkLotProtectionTriggers()
+  expect(triggerLot).not.toHaveBeenCalled()
+  positionLTPs.value = { NIFTYCE: 120 }
+  await checkLotProtectionTriggers()
+  expect(triggerLot).toHaveBeenCalledWith('L1', { reason: 'Target', ltp: 120 })
+})
+
 it('uses the symbol monitor without re-enabling a disabled lot’s own levels', async () => {
   useUiTriggers.value = true
   lotWiseSymbols.value.add('NIFTYCE')

@@ -25,6 +25,7 @@ import {
   selectedExchange,
   enableStoploss,
   enableTarget,
+  enableTrailingStoploss,
   stoplossValue,
   targetValue,
   enableTargetTrail,
@@ -59,7 +60,7 @@ import {
   checkStoplossesAndTargets, currentMonitor, syncRiskRules
 } from '@/composables/useRiskManagement'
 import { brokerLots, exitLotCount } from './useLotPositions'
-import { requiresManagedExit, protectionBusy } from '@/stores/brokerProtection'
+import { brokerStopEnabled, requiresManagedExit, protectionBusy } from '@/stores/brokerProtection'
 
 const getCurrentLTP = (optionType) => {
   const price = Number(optionType === 'CALL' ? latestCallLTP.value : latestPutLTP.value)
@@ -190,10 +191,18 @@ export const placeOrder = async (transactionType, drvOptionType) => {
     if (brokerTrailing && (!enableStoploss.value || !enableTarget.value)) {
       throw new Error('Target trailing requires both a predefined stop-loss and target')
     }
-    const trailHeaders = brokerTrailing ? {
+    const brokerProtection = managed && !reducing && (brokerStopEnabled(tsym) || brokerTrailing)
+    if (brokerProtection && enableTrailingStoploss.value && !brokerTrailing) {
+      throw new Error('Turn off SL-LMT before using virtual Trailing Stoploss, or use Target trailing to move broker SL-LMT triggers')
+    }
+    if (brokerProtection && (!Number.isFinite(Number(stoplossValue.value)) || Number(stoplossValue.value) <= 0)) {
+      throw new Error('Set a positive stop-loss distance for the default-On broker SL-LMT orders')
+    }
+    const trailHeaders = brokerProtection ? {
       'X-Steadfast-Target-Trail': JSON.stringify({
-        stopPoints: Number(stoplossValue.value), targetPoints: Number(targetValue.value),
-        trailPoints: Number(targetTrailValue.value), monitor: currentMonitor()
+        stopPoints: Number(stoplossValue.value), targetPoints: enableTarget.value ? Number(targetValue.value) : null,
+        targetTrailing: brokerTrailing, trailPoints: brokerTrailing ? Number(targetTrailValue.value) : null,
+        monitor: currentMonitor()
       })
     } : {}
 
@@ -287,8 +296,8 @@ export const placeOrder = async (transactionType, drvOptionType) => {
       return
     }
     const exitTicket = reducing && fullOrderQuantity <= Math.abs(open)
-    if (!brokerTrailing && !exitTicket) scheduleDefaultProtection(selectedStrike.tradingSymbol)
-    const protectionArmed = brokerTrailing || exitTicket || await checkStoplossesAndTargets()
+    if (!brokerProtection && !exitTicket) scheduleDefaultProtection(selectedStrike.tradingSymbol)
+    const protectionArmed = brokerProtection || exitTicket || await checkStoplossesAndTargets()
 
     if (!protectionArmed && (!newPosition || !Number(newPosition.netqty ?? newPosition.netQty))) {
       toastMessage.value = 'Order accepted; waiting for the Flattrade position before server-side stop-loss/target automation can arm.'

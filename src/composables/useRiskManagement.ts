@@ -24,7 +24,7 @@ import {
 } from '@/stores/globalStore'
 import { fetchRiskRules, createDefaultRiskRule, createManualRiskRule, patchRiskRule, deleteRiskRule } from '@/api/riskRules'
 import { logRequestError } from '@/api/requestError'
-import { brokerStops, lotWiseSymbols, ownsParent, protectionBusy } from '@/stores/brokerProtection'
+import { brokerStopEnabled, brokerStops, brokerStopsDisabledSymbols, lotWiseSymbols, ownsParent, protectionBusy, stopsFor } from '@/stores/brokerProtection'
 
 // The API owns all protection rules and broker exits. Prices may be monitored by its
 // WebSocket service or by the active browser tab; this module edits rules and mirrors them.
@@ -141,6 +141,7 @@ export const syncRiskRules = async () => {
     }
     brokerStops.value = data.brokerStops
     lotWiseSymbols.value = new Set(data.lotWiseSymbols)
+    brokerStopsDisabledSymbols.value = new Set(data.brokerStopsDisabledSymbols ?? [])
     if (pendingSaves > 0) return
     reconciliationRequired.value = Object.fromEntries((data.reconciliation ?? []).map((item) => [item.tsym, item]))
     reconciliationStatus.value = data.reconciliationStatus ?? null
@@ -191,7 +192,7 @@ export const keepSaved = (rule) => {
   syncRiskMirrors()
 }
 
-// Applies a change optimistically, then saves it on the server in order.
+// Broker-affecting changes are displayed only after the server acknowledges them.
 export const updateRule = (
   position,
   fields,
@@ -215,8 +216,11 @@ export const updateRule = (
   if (deltas.targetDelta && next.targetPrice != null) next.targetPrice = round(next.targetPrice + deltas.targetDelta)
 
   console.log(`[risk] ${existing ? 'update' : 'create'} ${tsym}`, { fields, deltas, monitor: next.monitor })
-  keepSaved(next)
-  enqueue(async () => keepSaved({ ...next, ...(await patchRiskRule(tsym, { ...fields, ...deltas })) }))
+  if (!brokerStopEnabled(tsym) && !stopsFor(tsym).length) keepSaved(next)
+  enqueue(async () => {
+    keepSaved({ ...next, ...(await patchRiskRule(tsym, { ...fields, ...deltas })) })
+    if (stopsFor(tsym).length) await syncRiskRules()
+  })
   return true
 }
 
@@ -224,8 +228,9 @@ const switchArmedMonitors = () => {
   const monitor = currentMonitor()
   for (const position of allPositions()) {
     const rule = riskRules.value[position.tsym]
-    if (rule?.status === 'armed' && rule.monitor !== monitor) {
-      updateRule(position, { monitor })
+    const nextMonitor = rule?.mode === 'target_trail' ? 'server' : monitor
+    if (rule?.status === 'armed' && rule.monitor !== nextMonitor) {
+      updateRule(position, { monitor: nextMonitor })
     }
   }
 }
@@ -233,6 +238,10 @@ watch(useUiTriggers, switchArmedMonitors)
 
 export const dropRule = (tsym) => {
   if (ownsParent(tsym) || protectionBusy.value.has(tsym)) return
+  if (stopsFor(tsym).length) {
+    notify('Turn off SL-LMT and wait for broker cancellation before removing protection.')
+    return
+  }
   console.log(`[risk] removing rule ${tsym}`)
   const { [tsym]: _removed, ...rest } = riskRules.value
   riskRules.value = rest

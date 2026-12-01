@@ -1,8 +1,8 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import axios from 'axios'
-import { changeBrokerLevel, changeLotTrailing, changeLotWise, changePositionTrailing } from './useBrokerProtection'
+import { changeBrokerLevel, changeBrokerStop, changeLotTrailing, changeLotWise, changePositionTrailing } from './useBrokerProtection'
 import { brokerLots } from './useLotPositions'
-import { brokerStops, lotWiseSymbols, protectionBusy } from '@/stores/brokerProtection'
+import { brokerStops, brokerStopsDisabledSymbols, lotWiseSymbols, protectionBusy } from '@/stores/brokerProtection'
 import {
   enableTargetTrail, riskRules, riskSyncAvailable, selectedBroker, stoplossValue, targetTrailValue,
   targetValue, toastMessage, useUiTriggers,
@@ -17,6 +17,7 @@ beforeEach(() => {
   vi.restoreAllMocks()
   selectedBroker.value = { brokerName: 'Flattrade' }
   brokerStops.value = []
+  brokerStopsDisabledSymbols.value.clear()
   brokerLots.value = [lot]
   riskRules.value = {}
   lotWiseSymbols.value.clear()
@@ -30,6 +31,22 @@ beforeEach(() => {
   vi.spyOn(axios, 'get').mockImplementation(async url => ({
     data: url.endsWith('/risk/rules') ? snapshot : { lots: [lot] },
   }))
+})
+
+it('changes the independent SL-LMT preference without changing target trailing and edits all triggers through its own endpoint', async () => {
+  const put = vi.spyOn(axios, 'put').mockResolvedValue({ data: { confirmed: false } })
+  const patch = vi.spyOn(axios, 'patch').mockResolvedValue({ data: { confirmed: false } })
+  snapshot.brokerStopsDisabledSymbols = [symbol]
+  await changeBrokerStop(symbol)
+  expect(put).toHaveBeenLastCalledWith(expect.stringMatching(/\/broker-stop\/NIFTY%2FCE$/), { enabled: false, stopPoints: 10 })
+  expect(brokerStopsDisabledSymbols.value.has(symbol)).toBe(true)
+  snapshot.brokerStopsDisabledSymbols = []
+  await changeBrokerStop(symbol)
+  expect(put).toHaveBeenLastCalledWith(expect.stringMatching(/\/broker-stop\/NIFTY%2FCE$/), { enabled: true, stopPoints: 10 })
+  expect(enableTargetTrail.value).toBe(false)
+  await changeBrokerLevel(symbol, null, 'trigger', 105)
+  expect(patch).toHaveBeenLastCalledWith(expect.stringMatching(/\/broker-stop\/NIFTY%2FCE$/), { trigger: 105 })
+  expect(brokerStops.value).toEqual([])
 })
 
 it('waits for the rules snapshot before changing mode; refreshes after a server conflict', async () => {

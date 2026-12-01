@@ -5,14 +5,15 @@
             <thead>
                 <tr>
                     <th scope="col">Select</th>
-                    <th scope="col">Lot-wise</th>
+                    <th scope="col" class="protection-column">Lot-<br>wise</th>
                     <th scope="col">Symbol</th>
                     <th scope="col">Qty</th>
                     <th scope="col">Side</th>
+                    <th scope="col" class="protection-column text-nowrap">SL-LMT</th>
                     <th scope="col" class="text-nowrap">TSL / SL</th>
                     <th scope="col">LTP</th>
                     <th scope="col" class="text-nowrap">Target</th>
-                    <th scope="col">Target trailing</th>
+                    <th scope="col" class="protection-column">Target<br> trailing</th>
                     <th scope="col">B.Avg</th>
                     <th scope="col">S.Avg</th>
                     <th scope="col">Realized</th>
@@ -50,7 +51,8 @@
                         </td>
                         <td :class="{ 'text-success': Number(position.netqty) > 0, 'text-danger': Number(position.netqty) < 0 }">
                             {{ Number(position.netqty) > 0 ? 'BUY' : Number(position.netqty) < 0 ? 'SELL' : '-' }} </td>
-                        <td v-if="managed && position.netqty != 0 && ownsParent(position.tsym)"><BrokerStopLevel :symbol="position.tsym" field="trigger" /></td>
+                        <td class="protection-column"><BrokerStopControl v-if="managed && position.netqty != 0" :symbol="position.tsym" /></td>
+                        <td v-if="managed && position.netqty != 0 && stopsFor(position.tsym).length"><BrokerStopLevel :symbol="position.tsym" field="trigger" /></td>
                         <td v-else-if="position.netqty != 0">
                             <!-- SL & TSL -->
                             <div v-if="trailingStoplosses[position.tsym] !== null || stoplosses[position.tsym] !== null"
@@ -173,6 +175,7 @@
                         </td>
                         <td :class="lot.remainingQuantity > 0 ? 'text-success' : 'text-secondary'">{{ lot.remainingQuantity }}</td>
                         <td :class="{ 'text-success': lot.side === 'BUY', 'text-danger': lot.side === 'SELL' }">{{ lot.side }}</td>
+                        <td></td>
                         <td>
                             <BrokerStopLevel v-if="managed && lot.remainingQuantity > 0 && ownsLot(position.tsym, lot.lotId)" :symbol="position.tsym" :lot-id="lot.lotId" field="trigger" />
                             <template v-else-if="lot.remainingQuantity > 0">
@@ -218,7 +221,7 @@
                     </template>
                 </template>
                 <tr v-else>
-                    <td colspan="14" class="text-center">
+                    <td colspan="15" class="text-center">
                         No positions on selected broker {{ selectedBroker.brokerName }}
                     </td>
                 </tr>
@@ -251,6 +254,7 @@
                 <div class="d-flex justify-content-between align-items-center mb-2">
                     <div>
                         <small>Qty: {{ position.netqty }}</small>
+                        <span v-if="managed && position.netqty != 0" class="ms-2">SL-LMT: <BrokerStopControl :symbol="position.tsym" /></span>
                         <button v-if="managed && position.netqty != 0" type="button" class="btn btn-outline-secondary btn-xs ms-2"
                             aria-label="Lot-wise" :aria-pressed="lotWiseSymbols.has(position.tsym)" :disabled="modeLocked(position.tsym)"
                             :title="modeTitle(position.tsym)" @click="changeLotWise(position.tsym)">
@@ -318,9 +322,8 @@
 
                 <!-- SL, TSL & Target -->
                 <div v-if="position.netqty != 0" class="d-flex flex-wrap align-items-center gap-2 mb-2">
-                    <template v-if="managed && ownsParent(position.tsym)">
+                    <template v-if="managed && stopsFor(position.tsym).length">
                         SL: <BrokerStopLevel :symbol="position.tsym" field="trigger" />
-                        Target: <BrokerStopLevel :symbol="position.tsym" field="target" />
                     </template>
                     <template v-else>
                     <div v-if="trailingStoplosses[position.tsym] !== null" class="d-flex align-items-center">
@@ -340,7 +343,11 @@
                     <button v-else class="btn btn-outline-danger btn-sm" @click="$emit('set-stoploss', position, 'static')">
                         Set SL
                     </button>
-
+                    </template>
+                    <template v-if="managed && ownsParent(position.tsym)">
+                        Target: <BrokerStopLevel :symbol="position.tsym" field="target" />
+                    </template>
+                    <template v-else>
                     <div v-if="targets[position.tsym] !== null" class="btn-group btn-group-sm" role="group">
                         <button class="btn btn-outline-success btn-xs" @click="$emit('decrease-target', position)">-</button>
                         <EditableRiskValue :value="targets[position.tsym]" bgClass="bg-success text-white"
@@ -434,12 +441,13 @@ import {
 import EditableRiskValue from './EditableRiskValue.vue'
 import BrokerTrailControl from './BrokerTrailControl.vue'
 import BrokerStopLevel from './BrokerStopLevel.vue'
+import BrokerStopControl from './BrokerStopControl.vue'
 import { usesServerManagedAccount } from '@/config/profile'
 import { lotWiseSymbols, ownsLot, ownsParent, protectionBusy, stopsFor } from '@/stores/brokerProtection'
 import { changeLotWise } from '@/composables/useBrokerProtection'
 const managed = computed(() => usesServerManagedAccount && props.selectedBroker.brokerName === 'Flattrade')
-const modeLocked = (symbol) => !riskSyncAvailable.value || protectionBusy.value.has(symbol) || stopsFor(symbol).length > 0
-const modeTitle = (symbol) => stopsFor(symbol).length ? 'Disable outstanding broker stops before switching modes.' : 'Manage protection independently for each lot.'
+const modeLocked = (symbol) => !riskSyncAvailable.value || protectionBusy.value.has(symbol)
+const modeTitle = (_symbol) => 'Expand and manage individual lots. Broker SL-LMT remains per lot in either view.'
 
 // The mirrors only get an entry for a symbol on the next rule sync, so a freshly opened position
 // reads as undefined. Treat that as "no level" so the add buttons show up immediately.
@@ -534,6 +542,20 @@ const lotNumber = (lot, position) => {
     padding: 0 0.35rem;
     font-size: 0.7rem;
     line-height: 1.3;
+}
+
+.protection-column {
+    width: 1%;
+    padding-left: 0.3rem;
+    padding-right: 0.3rem;
+    white-space: normal;
+    line-height: 1.15;
+}
+
+.protection-column :deep(button) {
+    padding: 0 0.25rem;
+    font-size: 0.7rem;
+    white-space: nowrap;
 }
 
 .lot-position-row {

@@ -8,6 +8,10 @@ const triggerEndpoint = `${BASE_URL}/flattrade/risk/trigger`
 export const fetchRiskRules = async () => (await axios.get(endpoint)).data
 export const setLotWise = async (tsym: string, enabled: boolean) =>
   (await axios.put(`${BASE_URL}/flattrade/risk/lot-wise/${encodeURIComponent(tsym)}`, { enabled })).data
+export const setBrokerStop = async (tsym: string, enabled: boolean, stopPoints: number) =>
+  (await axios.put(`${BASE_URL}/flattrade/risk/broker-stop/${encodeURIComponent(tsym)}`, { enabled, stopPoints })).data
+export const editBrokerTriggers = async (tsym: string, trigger: number) =>
+  (await axios.patch(`${BASE_URL}/flattrade/risk/broker-stop/${encodeURIComponent(tsym)}`, { trigger })).data
 export const createRiskRule = async (tsym, rule) => (await axios.put(ruleUrl(tsym), rule)).data
 export const createDefaultRiskRule = async (tsym, settings) => (await axios.post(`${ruleUrl(tsym)}/default`, settings)).data
 export const createManualRiskRule = async (tsym, settings) => (await axios.post(`${ruleUrl(tsym)}/manual`, settings)).data

@@ -531,8 +531,8 @@
                 @edit-lot-stoploss="editLotStoploss" @edit-lot-target="editLotTarget" @exit-lot="exitSingleLot" />
 
               <p class="text-warning my-2" role="alert">
-                Target trailing uses broker stop orders. Check each scope’s reported state and order ID; an order is not a guaranteed fill.
-                Other stop-loss and target levels are virtual.
+                SL-LMT is On by default and creates one broker stop per lot, independently of target trailing.
+                Check confirmed order IDs; On alone does not confirm protection, and triggered limits may remain unfilled.
                 {{ useUiTriggers ? 'UI monitoring requires this tab to remain open and receive fresh prices.' : 'Server monitoring continues when this page is closed.' }}
                 Monitoring or exits can fail if the monitor, market-data feed, network or broker is unavailable.
                 Broker order status is synchronized automatically; ACTION REQUIRED appears if recovery cannot safely confirm the state.
@@ -778,8 +778,9 @@ const bothOrdersBusy = ref(false);
 const lotsText = '1 to 10 contract lots';
 const serverManagedNotice = computed(() =>
   `Server-managed orders place live NSE/BSE index derivatives trades (${lotsText} each). `
-  + `Target trailing uses broker stops. Other levels are virtual and monitored by the ${useUiTriggers.value ? 'browser UI' : 'server'}. `
-  + 'If protection toggles are off, entries have no automatic stop-loss or target. No daily loss limit is configured. '
+  + 'SL-LMT defaults On per symbol, creating one broker stop per verified lot independently of target trailing. '
+  + `Virtual levels are monitored by the ${useUiTriggers.value ? 'browser UI' : 'server'}. `
+  + 'On is a preference, not broker confirmation; verify each order. No daily loss limit is configured. '
   + 'Triggered exits place live limit orders. Broker order status is synchronized automatically.')
 const streamNotice = computed(() =>
   selectedBroker.value?.brokerName === 'Flattrade'

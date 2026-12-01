@@ -13,7 +13,7 @@ import { patchRiskRule, triggerUiRiskRule } from '@/api/riskRules'
 import { logRequestError } from '@/api/requestError'
 import { syncRiskMirrors, syncRiskRules } from './useRiskManagement'
 import type { RiskRule } from '@/types/domain'
-import { lotWiseSymbols, ownsParent, protectionBusy } from '@/stores/brokerProtection'
+import { lotWiseSymbols, ownsParent, protectionBusy, stopsFor } from '@/stores/brokerProtection'
 
 interface RiskEvaluation {
   reason?: string;
@@ -58,7 +58,7 @@ export const checkUiRiskTriggers = async () => {
   for (const tsym of Object.keys(riskRules.value)) {
     const rule = riskRules.value[tsym]
     // Lot-wise symbol levels are evaluated against each remaining lot, including broker-owned lots.
-    if (lotWiseSymbols.value.has(tsym) || ownsParent(tsym) || protectionBusy.value.has(tsym)) continue
+    if (lotWiseSymbols.value.has(tsym) || ownsParent(tsym) || stopsFor(tsym).length || protectionBusy.value.has(tsym)) continue
     if (rule.monitor !== 'ui' || rule.status !== 'armed' || inFlight.has(tsym)) continue
     const position = positions.find((item) => item.tsym === tsym)
     const quantity = Number(position?.netqty ?? position?.netQty)

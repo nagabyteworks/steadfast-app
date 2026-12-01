@@ -18,7 +18,7 @@ import {
 } from '@/stores/globalStore'
 import { fetchLots, syncLots, triggerLot, updateLotProtection, exitLots, exitLot } from '@/api/lots'
 import { currentMonitor, syncRiskRules } from '@/composables/useRiskManagement'
-import { lotWiseSymbols, ownsLot, protectionBusy, stopFor } from '@/stores/brokerProtection'
+import { lotWiseSymbols, ownsLot, protectionBusy, stopFor, stopsFor } from '@/stores/brokerProtection'
 
 export const brokerLots = ref([])
 let latestRead = 0
@@ -229,11 +229,12 @@ export const checkLotProtectionTriggers = async () => {
   if (!useUiTriggers.value || !riskSyncAvailable.value) return
   for (const lot of brokerLots.value) {
     if (protectionBusy.value.has(lot.symbol)) continue
-    const lotWise = lotWiseSymbols.value.has(lot.symbol)
+    const lotWise = lotWiseSymbols.value.has(lot.symbol) || stopsFor(lot.symbol).length > 0
     const parent = riskRules.value[lot.symbol]
     const activeParent = lotWise && parent?.status === 'armed' && parent.mode !== 'target_trail' ? parent : null
     const brokerManaged = ownsLot(lot.symbol, lot.lotId) || lot.targetTrailing
-    if (brokerManaged && !activeParent || stopFor(lot.symbol)) continue
+    const row = stopFor(lot.symbol, lot.lotId)
+    if (brokerManaged && !activeParent && (row?.step != null || lot.target == null) || stopFor(lot.symbol)) continue
     if ((activeParent?.monitor ?? lot.monitor) !== 'ui') continue
     if (lot.status === 'EXIT_PENDING' || lot.status === 'EXIT_PARTIALLY_FILLED' ||
         lot.status === 'EXIT_COMPLETED' || lot.remainingQuantity <= 0 ||
@@ -246,11 +247,12 @@ export const checkLotProtectionTriggers = async () => {
       if (parentLevel == null) return own
       return (lot.side === 'long') === stop ? Math.max(own, parentLevel) : Math.min(own, parentLevel)
     }
-    const ownDisabled = brokerManaged || !lot.protectionEnabled
-    const stopLoss = activeParent ? first(ownDisabled ? null : lot.stopLoss, activeParent.slPrice, true)
-      : overridden.stopLoss ? null : lot.stopLoss
-    const target = activeParent ? first(ownDisabled ? null : lot.target, activeParent.targetPrice, false)
-      : overridden.target ? null : lot.target
+    const ownStop = brokerManaged || !lot.protectionEnabled ? null : lot.stopLoss
+    const ownTarget = !lot.protectionEnabled || row?.step != null ? null : lot.target
+    const stopLoss = activeParent ? first(ownStop, activeParent.slPrice, true)
+      : brokerManaged || overridden.stopLoss ? null : ownStop
+    const target = activeParent ? first(ownTarget, activeParent.targetPrice, false)
+      : !lotWise && overridden.target ? null : ownTarget
     const sign = lot.side === 'long' ? 1 : -1
     let reason = null
     if (stopLoss != null && sign * (ltp - Number(stopLoss)) <= 0) reason = 'Stop-loss'

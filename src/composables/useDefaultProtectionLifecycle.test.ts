@@ -54,6 +54,7 @@ vi.mock('@/composables/usePositionManagement', async () => {
 import { placeOrder } from './useOrderManagement'
 import { createDefaultRiskRule, fetchRiskRules } from '@/api/riskRules'
 import { updateOrdersAndPositions } from '@/composables/usePositionManagement'
+import { brokerStopsDisabledSymbols } from '@/stores/brokerProtection'
 import {
   enableStoploss, enableTarget,
   enableTrailingStoploss, enableTargetTrail, targetTrailValue, useUiTriggers,
@@ -96,6 +97,7 @@ beforeEach(async () => {
   flattradePositionsStale.value = false
   await nextTick()
   riskRules.value = {}
+  brokerStopsDisabledSymbols.value.clear()
   reconciliationRequired.value = {}
 })
 
@@ -109,6 +111,7 @@ afterEach(() => {
 })
 
 const configure = async (mode) => {
+  if (mode.trailingStop) brokerStopsDisabledSymbols.value.add(symbol)
   enableStoploss.value = mode.stop
   enableTarget.value = mode.target
   enableTrailingStoploss.value = mode.trailingStop
@@ -122,8 +125,9 @@ const submitBuy = async () => {
   await submitted
 }
 
-describe.each(modes)('default $name lifecycle', (mode) => {
+describe.each(modes)('virtual default $name lifecycle with broker SL-LMT off', (mode) => {
   it.each([false, true])('uses the reopened fill with stale prior rule: %s', async (staleRule) => {
+    brokerStopsDisabledSymbols.value.add(symbol)
     await configure(mode)
     flatTradeBook.value = [
       fill('1', 'B', 100, '09:15:00'),
@@ -156,6 +160,7 @@ describe.each(modes)('default $name lifecycle', (mode) => {
   })
 
   it('keeps the first open fill and existing levels when another lot is bought', async () => {
+    brokerStopsDisabledSymbols.value.add(symbol)
     await configure(mode)
     flatTradeBook.value = [
       fill('1', 'B', 100, '09:15:00'),
@@ -184,6 +189,7 @@ describe.each(modes)('default $name lifecycle', (mode) => {
 })
 
 it('creates default protection using the selected UI monitor', async () => {
+  brokerStopsDisabledSymbols.value.add(symbol)
   await configure(modes[2])
   useUiTriggers.value = true
   flatTradePositionBook.value = [position(0, 100)]
@@ -200,6 +206,19 @@ it('creates default protection using the selected UI monitor', async () => {
   expect(vi.mocked(axios.post).mock.calls[0][2]?.headers).not.toHaveProperty('X-Steadfast-Target-Trail')
 })
 
+it.each([false, true])('sends default-On broker SL-LMT intent with target trailing off (predefined SL: %s)', async stop => {
+  await configure({ stop, target: false, trailingStop: false, targetTrailing: false })
+  flatTradePositionBook.value = []
+  latestCallLTP.value = '120'
+  vi.mocked(createDefaultRiskRule).mockClear()
+  await submitBuy()
+  const header = vi.mocked(axios.post).mock.calls[0][2]?.headers?.['X-Steadfast-Target-Trail']
+  expect(JSON.parse(header)).toEqual({
+    stopPoints: 10, targetPoints: null, targetTrailing: false, trailPoints: null, monitor: 'server'
+  })
+  expect(createDefaultRiskRule).not.toHaveBeenCalled()
+})
+
 it.each([false, true])('submits trailing intent with the entry, never relying on this tab (UI monitor: %s)', async ui => {
   vi.mocked(createDefaultRiskRule).mockClear()
   await configure({ stop: true, target: true, targetTrailing: true })
@@ -207,7 +226,7 @@ it.each([false, true])('submits trailing intent with the entry, never relying on
   latestCallLTP.value = '120'
   await submitBuy()
   const header = vi.mocked(axios.post).mock.calls[0][2]?.headers?.['X-Steadfast-Target-Trail']
-  expect(JSON.parse(header)).toEqual({ stopPoints: 10, targetPoints: 20, trailPoints: 5, monitor: 'server' })
+  expect(JSON.parse(header)).toEqual({ stopPoints: 10, targetPoints: 20, targetTrailing: true, trailPoints: 5, monitor: 'server' })
   expect(createDefaultRiskRule).not.toHaveBeenCalled()
   expect(riskRules.value[symbol]).toBeUndefined()
 })
@@ -298,6 +317,7 @@ it('does not overwrite an existing rule when the refreshed position book is stal
 })
 
 it('reports missing fill history without using the live or average price', async () => {
+  brokerStopsDisabledSymbols.value.add(symbol)
   await configure(modes[0])
   flatTradePositionBook.value = [position(0, 100)]
   vi.mocked(updateOrdersAndPositions).mockImplementationOnce(async () => {
@@ -316,6 +336,7 @@ it('reports missing fill history without using the live or average price', async
 })
 
 it('refreshes suspended protection after default reconciliation fails', async () => {
+  brokerStopsDisabledSymbols.value.add(symbol)
   await configure(modes[0])
   flatTradePositionBook.value = [position(75, 150)]
   riskRules.value = { [symbol]: { tsym: symbol, status: 'armed', slPrice: 140 } }
