@@ -460,7 +460,7 @@
   <section class="row pb-3">
     <div class="col-12">
       <div class="row my-2">
-        <nav class="col-12 col-md-6 order-2 order-md-1">
+        <nav class="col-12 col-xl-4 order-2 order-xl-1">
           <ul class="navbar-nav d-flex flex-row">
             <li class="nav-item">
               <a href="#" class="nav-link" :class="{ 'active-route': activeTab === 'positions' }"
@@ -478,26 +478,21 @@
             </li>
           </ul>
         </nav>
-        <div class="d-flex justify-content-between align-items-center col-12 col-md-6 order-1 order-md-2 my-3 my-md-0">
-          <b>
-            <span>
-              Total Buy Value: <span class="text-success">₹ {{ formatPrice(totalBuyValue) }}</span>
-            </span>
-            <span class="ms-md-4 d-none d-md-inline">
-              Total Sell Value: <span class="text-danger">₹ {{ formatPrice(totalSellValue) }}</span>
-              <span class="ms-md-4">
-                Net P&amp;L:
-                <span :class="netPnl > 0 ? 'text-success' : netPnl < 0 ? 'text-danger' : null">₹ {{ formatPrice(netPnl) }}</span>
+        <div class="row g-2 align-items-center col-12 col-xl-8 order-1 order-xl-2 my-3 my-xl-0"
+          aria-label="Daily trade values">
+          <div class="col-12 col-md-4 text-nowrap">
+            <b>Total Buy Value: <span class="text-success">₹ {{ formatPrice(totalBuyValue) }}</span></b>
+          </div>
+          <div class="col-12 col-md-4 text-nowrap">
+            <b>Total Sell Value: <span class="text-danger">₹ {{ formatPrice(totalSellValue) }}</span></b>
+          </div>
+          <div class="col-12 col-md-4 text-nowrap">
+            <b>Net P&amp;L:
+              <span :class="netPnl > 0 ? 'text-success' : netPnl < 0 ? 'text-danger' : null">
+                ₹ {{ formatPrice(netPnl) }}
               </span>
-            </span>
-            <span class="d-md-none">
-              <br>
-              Total Sell Value: <span class="text-danger">₹ {{ formatPrice(totalSellValue) }}</span>
-              <br>
-              Net P&amp;L:
-              <span :class="netPnl > 0 ? 'text-success' : netPnl < 0 ? 'text-danger' : null">₹ {{ formatPrice(netPnl) }}</span>
-            </span>
-          </b>
+            </b>
+          </div>
         </div>
       </div>
 
