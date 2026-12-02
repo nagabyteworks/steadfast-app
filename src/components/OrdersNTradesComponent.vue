@@ -14,8 +14,8 @@
                 </tr>
             </thead>
             <tbody>
-                <template v-if="combinedOrdersAndTrades.length">
-                    <template v-for="item in combinedOrdersAndTrades" :key="item.norenordno">
+                <template v-if="displayedItems.length">
+                    <template v-for="item in displayedItems" :key="item.norenordno">
                         <tr v-if="item.order && item.order.status !== 'COMPLETE'">
                             <td>Order</td>
                             <td :class="transactionSideClass(item.order.trantype)">{{ formatTranType(item.order.trantype) }}</td>
@@ -29,12 +29,12 @@
                             <td>{{ formatTime(item.order.norentm) }}</td>
                             <td :class="{
                                 'text-danger': item.order.status === 'REJECTED',
-                                'text-warning': item.order.status === 'PENDING' || item.order.status === 'OPEN'
+                                'text-warning': isPendingOrder(item.order.status)
                             }">
                                 {{ item.order.status }} {{ item.order.rejreason }}
                             </td>
                         </tr>
-                        <tr v-if="item.trade">
+                        <tr v-if="item.trade && !props.pendingOnly">
                             <td>Trade</td>
                             <td :class="transactionSideClass(item.trade.trantype)">{{ formatTranType(item.trade.trantype) }}</td>
                             <td>
@@ -52,8 +52,9 @@
                     </template>
                 </template>
                 <tr v-else>
-                    <td colspan="9" class="text-center">
-                        No orders or trades on selected broker {{ selectedBroker.brokerName }}
+                    <td colspan="7" class="text-center">
+                        {{ props.pendingOnly ? 'No active orders' : 'No orders or trades' }}
+                        on selected broker {{ selectedBroker.brokerName }}
                     </td>
                 </tr>
             </tbody>
@@ -62,8 +63,8 @@
 
     <!-- Mobile view -->
     <div class="d-md-none mt-3">
-        <div v-if="combinedOrdersAndTrades.length" class="list-group">
-            <div v-for="item in combinedOrdersAndTrades" :key="item.norenordno" class="list-group-item bg-color">
+        <div v-if="displayedItems.length" class="list-group">
+            <div v-for="item in displayedItems" :key="item.norenordno" class="list-group-item bg-color">
                 <template v-if="item.order && item.order.status !== 'COMPLETE'">
                     <h6 class="mb-2">Order</h6>
                     <div class="d-flex justify-content-between mb-2">
@@ -94,7 +95,7 @@
                         <span>Status:</span>
                         <strong :class="{
                             'text-danger': item.order.status === 'REJECTED',
-                            'text-warning': item.order.status === 'PENDING' || item.order.status === 'OPEN'
+                            'text-warning': isPendingOrder(item.order.status)
                         }">{{ item.order.status }}</strong>
                     </div>
                     <div v-if="item.order.rejreason" class="mb-2">
@@ -102,7 +103,7 @@
                         <strong class="text-danger ms-2 text-end w-100">{{ item.order.rejreason }}</strong>
                     </div>
                 </template>
-                <template v-if="item.trade">
+                <template v-if="item.trade && !props.pendingOnly">
                     <h6 class="mb-2">Trade</h6>
                     <div class="d-flex justify-content-between mb-2">
                         <span>Side:</span>
@@ -137,23 +138,41 @@
             </div>
         </div>
         <div v-else class="text-center p-3">
-            No orders or trades on selected broker {{ selectedBroker.brokerName }}
+            {{ props.pendingOnly ? 'No active orders' : 'No orders or trades' }}
+            on selected broker {{ selectedBroker.brokerName }}
         </div>
     </div>
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import type { BrokerAccount, BrokerOrder } from '@/types/domain'
 import { formatTradingSymbol, formatTime } from '@/composables/useFormatters';
 
-defineProps<{
+const props = withDefaults(defineProps<{
     combinedOrdersAndTrades: Array<{
         norenordno: string;
         order: BrokerOrder | null;
         trade: BrokerOrder | null;
     }>;
     selectedBroker: BrokerAccount;
-}>();
+    pendingOnly?: boolean;
+}>(), {
+    pendingOnly: false
+});
+
+const activeOrderStatuses = new Set([
+    'OPEN', 'PENDING', 'PARTIAL', 'PARTIALLY_FILLED', 'TRIGGER_PENDING',
+    'OPEN_PENDING', 'CANCEL_PENDING', 'MODIFY_PENDING', 'AMO_REQ_RECEIVED',
+    'VALIDATION_PENDING'
+]);
+const normalizedOrderStatus = (status: string | undefined) =>
+    String(status ?? '').toUpperCase().replace(/ /g, '_');
+const isPendingOrder = (status: string | undefined) =>
+    activeOrderStatuses.has(normalizedOrderStatus(status));
+const displayedItems = computed(() => props.pendingOnly
+    ? props.combinedOrdersAndTrades.filter(({ order }) => order && isPendingOrder(order.status))
+    : props.combinedOrdersAndTrades);
 
 // Format trantype
 const formatTranType = (trantype) => {

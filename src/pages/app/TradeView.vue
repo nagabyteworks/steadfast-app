@@ -79,37 +79,35 @@
             </div>
           </div>
 
-          <!-- Predefined Stoploss -->
-          <div class="col-6 col-md-4 col-lg-2 mt-md-1 mt-lg-2">
-            <label for="stoplossValue" class="form-label mb-0 small">Predefined Stoploss</label>
-            <div class="input-group input-group-sm mb-3">
-              <input type="number" class="form-control form-control-sm" style="min-width: 0; max-width: 70px;" id="stoplossValue"
-                aria-label="Predefined Stoploss (points)" v-model="stoplossValue"
-                @wheel.prevent="(e) => handleFormInputMouseScroll(e, { type: 'stoploss' })"
-                />
-              <span class="input-group-text">Points</span>
-            </div>
-          </div>
-
-          <!-- Predefined Target -->
-          <div class="col-6 col-md-4 col-lg-2 mt-md-1 mt-lg-2">
-            <label for="targetValue" class="form-label mb-0 small">Predefined Target</label>
-            <div class="input-group input-group-sm mb-3">
-              <input type="number" class="form-control form-control-sm" style="min-width: 0; max-width: 70px;" id="targetValue"
-                aria-label="Predefined Target (points)" v-model="targetValue"
-                @wheel.prevent="(e) => handleFormInputMouseScroll(e, { type: 'target' })"
-                />
-              <span class="input-group-text">Points</span>
-            </div>
-          </div>
-
-          <div class="col-6 col-md-4 col-lg-2 mt-md-1 mt-lg-2">
-            <label for="targetTrailValue" class="form-label mb-0 small">Target Trailing (always on)</label>
-            <div class="input-group input-group-sm mb-3">
-              <input type="number" class="form-control form-control-sm" style="min-width: 0; max-width: 70px;"
-                id="targetTrailValue" aria-label="Target trailing points" v-model="targetTrailValue"
-                @wheel.prevent="(e) => handleFormInputMouseScroll(e, { type: 'targetTrail' })" />
-              <span class="input-group-text">Points</span>
+          <div class="col-12 col-md-6 col-lg-4 mt-md-1 mt-lg-2">
+            <div class="row g-0">
+              <div class="col-4">
+                <label for="stoplossValue" class="form-label mb-0 small">SL</label>
+                <div class="input-group input-group-sm">
+                  <input type="number" class="form-control form-control-sm" id="stoplossValue"
+                    aria-label="Predefined Stoploss (points)" v-model="stoplossValue"
+                    @wheel.prevent="(e) => handleFormInputMouseScroll(e, { type: 'stoploss' })" />
+                  <span class="input-group-text">pt</span>
+                </div>
+              </div>
+              <div class="col-4">
+                <label for="targetValue" class="form-label mb-0 small">T</label>
+                <div class="input-group input-group-sm">
+                  <input type="number" class="form-control form-control-sm" id="targetValue"
+                    aria-label="Predefined Target (points)" v-model="targetValue"
+                    @wheel.prevent="(e) => handleFormInputMouseScroll(e, { type: 'target' })" />
+                  <span class="input-group-text">pt</span>
+                </div>
+              </div>
+              <div class="col-4">
+                <label for="targetTrailValue" class="form-label mb-0 small">TT</label>
+                <div class="input-group input-group-sm">
+                  <input type="number" class="form-control form-control-sm" id="targetTrailValue"
+                    aria-label="Target trailing points" v-model="targetTrailValue"
+                    @wheel.prevent="(e) => handleFormInputMouseScroll(e, { type: 'targetTrail' })" />
+                  <span class="input-group-text">pt</span>
+                </div>
+              </div>
             </div>
           </div>
 
@@ -336,7 +334,7 @@
 
           <!-- Close & Cancel Buttons -->
           <div class="order-3 order-md-2 order-lg-2 col-12 col-md-4 col-lg-4 text-center">
-            <div class="d-flex justify-content-center gap-2 mt-2">
+            <div class="d-flex justify-content-center gap-2">
               <button type="button" class="btn btn-sm btn-success text-nowrap" :disabled="bothOrdersBusy"
                 @click="handleBothOrderClick('BUY')">
                 Buy Both
@@ -346,7 +344,7 @@
                 Sell Both
               </button>
             </div>
-            <div class="d-flex justify-content-center gap-2 mt-2">
+            <div class="d-flex justify-content-center gap-2 mt-1">
               <button v-if="selectedShoonyaPositionsSet.size === 0 && selectedFlattradePositionsSet.size === 0"
                 class="btn btn-sm btn-outline text-nowrap" @click="closeAllPositions">
                 <kbd v-if="enableHotKeys">F6</kbd>
@@ -361,7 +359,7 @@
                 Cancel Orders
               </button>
             </div>
-            <div class="small mt-2 broker-message text-break" role="status" aria-live="polite"
+            <div class="small mt-3 pb-2 broker-message text-break" role="status" aria-live="polite"
               v-if="brokerMessage">{{ brokerMessage }}</div>
           </div>
           <!-- Put Strike Buy/Sell Buttons -->
@@ -418,7 +416,7 @@
   <!-- Total Profit & Net PNL -->
   <PnlComponent :stickyMTM="stickyMTM" :totalCapitalPercentage="totalCapitalPercentage" :totalProfit="totalProfit"
     :totalNetQty="totalNetQty" :totalTax="totalTax" :otherTradingCharges="otherTradingCharges"
-    :totalBrokerage="totalBrokerage" :totalTradingCharges="totalTradingCharges" :netPnl="netPnl"
+    :totalTradingCharges="totalTradingCharges"
     :riskReached="riskReached" :targetReached="targetReached" />
 
   <!-- Positions & Trades -->
@@ -439,6 +437,12 @@
                 @click.prevent="setActiveTab('trades')">
                 <font-awesome-icon icon="up-down" class="nav-icon text-primary" />
                 <span class="ms-2">Trades</span>
+              </a>
+            </li>
+            <li class="nav-item">
+              <a href="#" class="nav-link" :class="{ 'active-route': activeTab === 'pending' }"
+                @click.prevent="setActiveTab('pending')">
+                <span class="ms-2">Pending Orders</span>
               </a>
             </li>
           </ul>
@@ -494,15 +498,16 @@
             </div>
 
             <!-- Trades Content -->
-            <div v-show="activeTab === 'trades'">
+            <div v-show="activeTab === 'trades' || activeTab === 'pending'">
               <OrdersNTradesComponent
                 v-if="activeFetchFunction === 'fetchFlattradeOrdersTradesBook' || activeFetchFunction === 'fetchShoonyaOrdersTradesBook'"
-                :combinedOrdersAndTrades="combinedOrdersAndTrades" :selectedBroker="selectedBroker" />
+                :combinedOrdersAndTrades="combinedOrdersAndTrades" :selectedBroker="selectedBroker"
+                :pending-only="activeTab === 'pending'" />
 
               <p class="text-secondary my-2">
-                This trades tab fetches orders and trades from selected broker and combines them. Only
-                failed orders are shown. If the order is successfully placed, you'll only see the
-                respective trade.
+                {{ activeTab === 'pending'
+                  ? 'Only open or still-pending orders from the selected broker are shown.'
+                  : 'This trades tab combines orders and executed trades from the selected broker.' }}
               </p>
             </div>
           </div>
@@ -721,7 +726,6 @@ import {
   totalCapitalPercentage,
   totalTax,
   otherTradingCharges,
-  totalBrokerage,
   totalTradingCharges,
 } from '@/composables/usePnlCalculations'
 

@@ -53,20 +53,19 @@ const setupGroupedPosition = () => {
   riskSyncAvailable.value = true
 }
 
-it('shows entry-order groups with one confirmed broker stop and no client trailing controls', () => {
+it('shows entry-order groups without an SL-LMT column or client trailing controls', () => {
   setupGroupedPosition()
   const wrapper = mountTable()
 
   const headers = wrapper.findAll('thead th').map(header => header.text())
-  expect(headers).toContain('SL-LMT')
+  expect(headers).not.toContain('SL-LMT')
   expect(headers).toContain('Target')
   expect(headers).not.toContain('TSL')
   expect(headers).not.toContain('Target Trailing')
   expect(wrapper.text()).toContain('Group 1 · 2 lot(s)')
-  expect(wrapper.text()).toContain('Confirmed')
   expect(wrapper.text()).toContain('90')
   expect(wrapper.text()).toContain('120')
-  expect(wrapper.text()).toContain('1/1 protected')
+  expect(wrapper.text()).not.toContain('SL-LMT:')
 })
 
 it('changes the grouped broker trigger in one-rupee increments', async () => {

@@ -25,3 +25,69 @@ it('colors BUY green and SELL red in desktop and mobile Side cells', () => {
   expect(mobileSides[0].classes()).toContain('text-success')
   expect(mobileSides[1].classes()).toContain('text-danger')
 })
+
+it('shows only open and pending orders in the pending-only view', () => {
+  const wrapper = mount(OrdersNTradesComponent, {
+    props: {
+      selectedBroker: { brokerName: 'Flattrade' },
+      pendingOnly: true,
+      combinedOrdersAndTrades: [
+        {
+          norenordno: 'open-order',
+          order: { status: 'OPEN', trantype: 'B', norenordno: 'open-order', tsym: 'NIFTYCE' },
+          trade: { stat: 'Ok', trantype: 'B', norenordno: 'open-order', tsym: 'NIFTYCE' }
+        },
+        {
+          norenordno: 'pending-order',
+          order: { status: 'PENDING', trantype: 'S', norenordno: 'pending-order', tsym: 'NIFTYCE' },
+          trade: null
+        },
+        {
+          norenordno: 'trigger-pending-order',
+          order: { status: 'TRIGGER_PENDING', norenordno: 'trigger-pending-order', tsym: 'NIFTYCE' },
+          trade: null
+        },
+        {
+          norenordno: 'partial-order',
+          order: { status: 'PARTIALLY FILLED', norenordno: 'partial-order', tsym: 'NIFTYCE' },
+          trade: null
+        },
+        {
+          norenordno: 'complete-order',
+          order: { status: 'COMPLETE', norenordno: 'complete-order' },
+          trade: null
+        },
+        {
+          norenordno: 'rejected-order',
+          order: { status: 'REJECTED', norenordno: 'rejected-order' },
+          trade: null
+        },
+        {
+          norenordno: 'cancelled-order',
+          order: { status: 'CANCELED', norenordno: 'cancelled-order' },
+          trade: null
+        }
+      ]
+    }
+  })
+
+  const desktopText = wrapper.find('.table-responsive').text()
+  expect(desktopText).toContain('open-order')
+  expect(desktopText).toContain('pending-order')
+  expect(desktopText).toContain('trigger-pending-order')
+  expect(desktopText).toContain('partial-order')
+  expect(desktopText).not.toContain('complete-order')
+  expect(desktopText).not.toContain('rejected-order')
+  expect(desktopText).not.toContain('cancelled-order')
+  expect(desktopText).not.toContain('Trade')
+
+  const mobileText = wrapper.find('.d-md-none').text()
+  expect(mobileText).toContain('open-order')
+  expect(mobileText).toContain('pending-order')
+  expect(mobileText).toContain('trigger-pending-order')
+  expect(mobileText).toContain('partial-order')
+  expect(mobileText).not.toContain('complete-order')
+  expect(mobileText).not.toContain('rejected-order')
+  expect(mobileText).not.toContain('cancelled-order')
+  expect(mobileText).not.toContain('Trade')
+})

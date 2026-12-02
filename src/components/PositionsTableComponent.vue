@@ -5,11 +5,10 @@
             <thead>
                 <tr>
                     <th scope="col">Select</th>
-                    <th scope="col" class="protection-column">Lot<br>groups</th>
+                    <th scope="col">Lot<br>groups</th>
                     <th scope="col">Symbol</th>
                     <th scope="col">Qty</th>
                     <th scope="col">Side</th>
-                    <th scope="col" class="protection-column text-nowrap">SL-LMT</th>
                     <th scope="col" class="text-nowrap">SL</th>
                     <th scope="col">LTP</th>
                     <th scope="col" class="text-nowrap">Target</th>
@@ -50,9 +49,6 @@
                         </td>
                         <td :class="{ 'text-success': Number(position.netqty) > 0, 'text-danger': Number(position.netqty) < 0 }">
                             {{ Number(position.netqty) > 0 ? 'BUY' : Number(position.netqty) < 0 ? 'SELL' : '-' }} </td>
-                        <td class="protection-column">
-                            <BrokerStopControl v-if="managed && position.netqty != 0" :symbol="position.tsym" />
-                        </td>
                         <td>-</td>
                         <td style="width: 80px;"
                             :class="{ 'text-success': parseFloat(String(positionLTPs[position.tsym])) > parseFloat(String(position.totbuyavgprc)), 'text-danger': parseFloat(String(positionLTPs[position.tsym])) < parseFloat(String(position.totbuyavgprc)) }">
@@ -95,7 +91,6 @@
                         </td>
                         <td :class="lot.remainingQuantity > 0 ? 'text-success' : 'text-secondary'">{{ lot.remainingQuantity }}</td>
                         <td :class="{ 'text-success': lot.side === 'BUY', 'text-danger': lot.side === 'SELL' }">{{ lot.side }}</td>
-                        <td>{{ stopStatus(lot) }}</td>
                         <td>
                             <BrokerStopLevel v-if="managed" :symbol="position.tsym" :lot-id="lot.lotId"
                                 :group-id="lot.groupId" :member-lot-ids="lot.groupLotIds" field="trigger" />
@@ -127,7 +122,7 @@
                     </template>
                 </template>
                 <tr v-else>
-                    <td colspan="14" class="text-center">
+                    <td colspan="13" class="text-center">
                         No positions on selected broker {{ selectedBroker.brokerName }}
                     </td>
                 </tr>
@@ -160,7 +155,6 @@
                 <div class="d-flex justify-content-between align-items-center mb-2">
                     <div>
                         <small>Qty: {{ position.netqty }}</small>
-                        <span v-if="managed && position.netqty != 0" class="ms-2">SL-LMT: <BrokerStopControl :symbol="position.tsym" /></span>
                         <button v-if="position.netqty != 0" type="button" class="btn btn-outline-secondary btn-xs ms-2"
                             :aria-label="expandedSymbols.has(position.tsym) ? 'Hide lot groups' : 'Show lot groups'"
                             :aria-expanded="expandedSymbols.has(position.tsym)" @click="toggleGroups(position.tsym)">
@@ -273,9 +267,7 @@ import { formatTradingSymbol, formatPrice } from '@/composables/useFormatters';
 import { positionLTPs } from '@/stores/globalStore'
 import EditableRiskValue from './EditableRiskValue.vue'
 import BrokerStopLevel from './BrokerStopLevel.vue'
-import BrokerStopControl from './BrokerStopControl.vue'
 import { usesServerManagedAccount } from '@/config/profile'
-import { stopsFor } from '@/stores/brokerProtection'
 const managed = computed(() => usesServerManagedAccount && props.selectedBroker.brokerName === 'Flattrade')
 import { groupedLotPositionsBySymbol, exitableLotCount, isLotExitable } from '@/composables/useLotPositions'
 
@@ -361,13 +353,6 @@ const lotNumber = (lot, position) => {
     const lots = lotPositionsFor(position)
     return Math.max(1, lots.findIndex((item) => item.groupId === lot.groupId) + 1)
 }
-const stopStatus = (lot) => {
-    const row = stopsFor(lot.symbol).find(item => item.groupId === lot.groupId || item.lotId === lot.lotId)
-    if (!row) return 'Missing'
-    if (row.state === 'armed' && row.orderId) return 'Confirmed'
-    if (row.state === 'uncertain') return 'Check broker'
-    return row.state
-}
 </script>
 
 <style scoped>
@@ -375,20 +360,6 @@ const stopStatus = (lot) => {
     padding: 0 0.35rem;
     font-size: 0.7rem;
     line-height: 1.3;
-}
-
-.protection-column {
-    width: 1%;
-    padding-left: 0.3rem;
-    padding-right: 0.3rem;
-    white-space: normal;
-    line-height: 1.15;
-}
-
-.protection-column :deep(button) {
-    padding: 0 0.25rem;
-    font-size: 0.7rem;
-    white-space: nowrap;
 }
 
 .lot-position-row {
