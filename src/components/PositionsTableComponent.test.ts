@@ -68,6 +68,20 @@ it('shows entry-order groups without an SL-LMT column or client trailing control
   expect(wrapper.text()).not.toContain('SL-LMT:')
 })
 
+it('shows saved SL and target levels read-only while broker confirmation is unresolved', () => {
+  setupGroupedPosition()
+  brokerStops.value = [{ ...stop, state: 'uncertain', message: 'Broker order missing or ambiguous' }]
+  const wrapper = mountTable()
+  const groupRow = wrapper.find('.lot-position-row')
+
+  expect(groupRow.text()).toContain('90')
+  expect(groupRow.text()).toContain('120')
+  expect(groupRow.text()).not.toContain('Check broker')
+  expect(groupRow.find('[aria-label="Increase trigger by Rs 1"]').exists()).toBe(false)
+  expect(groupRow.find('[aria-label="Increase target by Rs 1"]').exists()).toBe(false)
+  expect(groupRow.find('[title="Broker order missing or ambiguous"]').exists()).toBe(true)
+})
+
 it('changes the grouped broker trigger in one-rupee increments', async () => {
   setupGroupedPosition()
   const wrapper = mountTable()

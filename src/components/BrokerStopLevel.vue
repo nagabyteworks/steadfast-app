@@ -10,8 +10,9 @@
     <button class="btn btn-outline-secondary btn-xs" :aria-label="`Increase ${field} by Rs 1`"
       @click="changeBy(1)">+</button>
   </div>
-  <span v-else-if="row" :title="row.message || `Broker SL-LMT ${row.state}; awaiting confirmation`">
-    {{ confirmed ? value ?? '—' : row.state === 'uncertain' ? 'Check broker' : 'Pending' }}
+  <span v-else-if="row" :title="statusMessage"
+    :aria-label="`${field === 'trigger' ? 'Stop-loss' : 'Target'} ${mixed ? 'varies' : value ?? 'unavailable'}; ${statusMessage}`">
+    {{ mixed ? 'Mixed' : value ?? (row.state === 'uncertain' ? 'Check broker' : 'Pending') }}
   </span>
   <span v-else-if="value != null">{{ value }}</span>
   <span v-else>—</span>
@@ -45,8 +46,10 @@ const mixed = computed(() => rows.value.some(row => row[props.field] !== rows.va
 const lot = computed(() => brokerLots.value.find(item => item.lotId === props.lotId))
 const value = computed(() => {
   const field = props.field === 'trigger' ? 'stopLoss' : 'target'
-  return rows.value.length ? rows.value[0]?.[props.field] ?? null : lot.value?.[field] ?? null
+  return rows.value.find(item => item[props.field] != null)?.[props.field] ?? lot.value?.[field] ?? null
 })
+const statusMessage = computed(() =>
+  row.value?.message || `Broker SL-LMT ${row.value?.state}; awaiting confirmation`)
 const editable = computed(() => confirmed.value || !rows.value.length && value.value != null)
 const changeBy = (delta: number) => {
   if (value.value == null) return
