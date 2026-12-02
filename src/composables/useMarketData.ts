@@ -22,20 +22,19 @@ import {
 // Trade Configuration Composables
 import { getExchangeSegment, updateStrikesForExpiry } from '@/composables/useTradeConfiguration'
 
-const getInitialPrice = (symbol: string) => {
-  switch (symbol) {
-    case 'NIFTY': return niftyPrice.value
-    case 'BANKNIFTY': return bankNiftyPrice.value
-    case 'FINNIFTY': return finniftyPrice.value
-    case 'MIDCPNIFTY': return midcpniftyPrice.value
-    case 'SENSEX': return sensexPrice.value
-    case 'BANKEX': return bankexPrice.value
-    default: return 'N/A'
-  }
+let pendingFetch: { broker: string; promise: Promise<void> } | null = null
+export const fetchTradingData = () => {
+  const broker = selectedBroker.value?.brokerName
+  if (pendingFetch?.broker === broker) return pendingFetch.promise
+  const promise = fetchBrokerTradingData(broker).finally(() => {
+    if (pendingFetch?.promise === promise) pendingFetch = null
+  })
+  pendingFetch = { broker, promise }
+  return promise
 }
-
-export const fetchTradingData = async () => {
+const fetchBrokerTradingData = async (broker: string) => {
   const masterSymbols = ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX', 'BANKEX']
+  const fetchedSymbols = new Set<string>()
 
   for (const symbol of masterSymbols) {
     try {
@@ -51,9 +50,9 @@ export const fetchTradingData = async () => {
       }
 
       let brokerPath
-      if (selectedBroker.value?.brokerName === 'Flattrade') {
+      if (broker === 'Flattrade') {
         brokerPath = 'flattrade'
-      } else if (selectedBroker.value?.brokerName === 'Shoonya') {
+      } else if (broker === 'Shoonya') {
         brokerPath = 'shoonya'
       } else {
         throw new Error('Unsupported broker')
@@ -63,6 +62,11 @@ export const fetchTradingData = async () => {
         `${BASE_URL}/${brokerPath}/symbols?exchangeSymbol=${exchangeSymbol}&masterSymbol=${symbol}`
       )
       const data = await response.json()
+      if (!response.ok) throw new Error(data.message || `Symbol request failed (${response.status})`)
+      if (selectedBroker.value?.brokerName !== broker) return
+      if (!data || !Array.isArray(data.expiryDates) || !Array.isArray(data.callStrikes) || !Array.isArray(data.putStrikes)) {
+        throw new Error('Invalid symbol response')
+      }
       const lotSize = Number(data.callStrikes?.[0]?.lotSize || data.putStrikes?.[0]?.lotSize)
       if (Number.isSafeInteger(lotSize) && lotSize > 0 && quantities.value[symbol]) {
         quantities.value[symbol].lotSize = lotSize
@@ -81,23 +85,19 @@ export const fetchTradingData = async () => {
               .map((strike) => ({ ...strike, strikePrice: parseInt(strike.strikePrice) }))
           : []
       }
+      fetchedSymbols.add(symbol)
 
-      // Set initial price for each symbol
-      const priceKey = `${symbol.toLowerCase()}Price`
-      if (priceKey in window && window[priceKey].value === 'N/A') {
-        window[priceKey].value = getInitialPrice(symbol)
-      }
     } catch (error) {
       console.error(`Error fetching data for ${symbol}:`, error)
-      allSymbolsData[symbol] = { expiryDates: [], callStrikes: [], putStrikes: [] }
     }
   }
+  if (selectedBroker.value?.brokerName !== broker) return
 
   // Update the reactive properties for the currently selected symbol
   updateSymbolData(selectedMasterSymbol.value)
 
   updateStrikesForExpiry(selectedExpiry.value)
-  dataFetched.value = true
+  dataFetched.value = fetchedSymbols.has(selectedMasterSymbol.value)
 
   // Cache the fetched data
   localStorage.setItem('cachedTradingData', JSON.stringify(allSymbolsData))

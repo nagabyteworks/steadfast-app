@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import axios from 'axios'
-import { cancelOrder, closeAllPositions, closePositionLots, closeSelectedPositions, placeOrder, placeOrderForPosition, prepareOrderPayload } from './useOrderManagement'
+import { cancelOrder, closeAllPositions, closePositionLots, closeSelectedPositions, placeOrder, placeOrderForPosition, prepareOrderPayload, submitStopLossOrder } from './useOrderManagement'
 import {
   selectedBroker, selectedMasterSymbol, selectedExchange, flatTradePositionBook, toastMessage,
   selectedProductType, selectedOrderType, selectedQuantity, selectedCallStrike, lotsPerSymbol,
@@ -75,6 +75,40 @@ it.each(['Flattrade', 'Shoonya'])('encodes editable SL-LMT prices for %s without
     .toMatchObject({ trantype: 'B', prctyp: 'SL-LMT', prc: '111.00', trgprc: '110.00' })
   expect(() => prepareOrderPayload('SELL', 'CALL', strike, 'NFO', { triggerPrice: 90, limitPrice: 91 }))
     .toThrow('Invalid stop-loss')
+})
+
+it('submits a snapshot stop for the position product and editable lots, independent of the main selection', async () => {
+  const post = vi.spyOn(axios, 'post').mockResolvedValue({ data: { stat: 'Ok', norenordno: 'stop-1' } })
+  const accepted = await submitStopLossOrder({
+    strike: { tradingSymbol: 'SENSEXCE' }, optionType: 'CALL', transactionType: 'SELL',
+    exchange: 'BFO', product: 'I', quantity: 60, triggerPrice: 333.5, limitPrice: 332.5
+  })
+  expect(accepted).toBe(true)
+  const [url, body, config] = post.mock.calls[0]
+  expect(url).toMatch(/\/stopOrder$/)
+  if (typeof body !== 'string') throw new Error('Expected a form-encoded stop order')
+  const payload = new URLSearchParams(body)
+  expect(Object.fromEntries(payload)).toMatchObject({
+    tsym: 'SENSEXCE', qty: '60', exch: 'BFO', prd: 'I', trantype: 'S',
+    prctyp: 'SL-LMT', prc: '332.50', trgprc: '333.50'
+  })
+  expect(config?.headers).not.toHaveProperty('X-Steadfast-Target-Trail')
+})
+
+it('does not retry a stop with a missing acknowledgement and surfaces broker rejections', async () => {
+  const post = vi.spyOn(axios, 'post').mockResolvedValue({ data: { stat: 'Ok' } })
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const details = { strike: { tradingSymbol: 'NIFTYCE' }, optionType: 'CALL', transactionType: 'SELL',
+    exchange: 'NFO', product: 'M', quantity: 75, triggerPrice: 90, limitPrice: 89 }
+  expect(await submitStopLossOrder(details)).toBe(false)
+  expect(toastMessage.value).toContain('uncertain')
+  expect(post).toHaveBeenCalledTimes(1)
+  post.mockResolvedValue({ data: { stat: 'Ok', norenordno: {} } })
+  expect(await submitStopLossOrder(details)).toBe(false)
+  expect(toastMessage.value).toContain('uncertain')
+  post.mockResolvedValue({ data: { stat: 'Not_Ok', emsg: 'Order rejected' } })
+  expect(await submitStopLossOrder(details)).toBe(false)
+  expect(toastMessage.value).toBe('Broker rejected the stop order: Order rejected')
 })
 
 it('does not report positions closed when the managed exit gate rejects the request', async () => {

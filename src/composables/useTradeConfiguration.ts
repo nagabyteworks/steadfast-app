@@ -1,4 +1,4 @@
-import { ref, computed } from 'vue'
+import { computed } from 'vue'
 
 import {
   selectedBroker,
@@ -149,102 +149,47 @@ export const updateSelectedQuantity = () => {
     saveLots()
   }
 }
+let pendingAtmSymbol: string | null = null
 export const updateStrikesForExpiry = (expiryDate, forceUpdate = false) => {
-  let filteredCallStrikes, filteredPutStrikes
-
-  if (allSymbolsData[selectedMasterSymbol.value]) {
-    filteredCallStrikes = allSymbolsData[selectedMasterSymbol.value].callStrikes.filter(
-      (strike) => strike.expiryDate === expiryDate
-    )
-    filteredPutStrikes = allSymbolsData[selectedMasterSymbol.value].putStrikes.filter(
-      (strike) => strike.expiryDate === expiryDate
-    )
-
-    const uniqueStrikePrices = [
-      ...new Set(
-        [...filteredCallStrikes, ...filteredPutStrikes].map((strike) => strike.strikePrice)
-      )
-    ].sort((a, b) => a - b)
-
-    filteredCallStrikes = uniqueStrikePrices.map(
-      (strikePrice) =>
-        filteredCallStrikes.find((strike) => strike.strikePrice === strikePrice) || {
-          strikePrice,
-          expiryDate,
-          securityId: null,
-          tradingSymbol: null
-        }
-    )
-    filteredPutStrikes = uniqueStrikePrices.map(
-      (strikePrice) =>
-        filteredPutStrikes.find((strike) => strike.strikePrice === strikePrice) || {
-          strikePrice,
-          expiryDate,
-          securityId: null,
-          tradingSymbol: null
-        }
-    )
-
-    callStrikes.value = filteredCallStrikes
-    putStrikes.value = filteredPutStrikes
-  } else {
+  const data = allSymbolsData[selectedMasterSymbol.value]
+  if (!data) {
     console.error(`No data found for ${selectedMasterSymbol.value}`)
     return
   }
-
-  if (
-    forceUpdate ||
-    !selectedCallStrike.value.securityId ||
-    !selectedPutStrike.value.securityId ||
-    selectedCallStrike.value.expiryDate !== expiryDate
-  ) {
-    let currentPrice
-    switch (selectedMasterSymbol.value) {
-      case 'NIFTY':
-        currentPrice = parseFloat(niftyPrice.value)
-        break
-      case 'BANKNIFTY':
-        currentPrice = parseFloat(bankNiftyPrice.value)
-        break
-      case 'FINNIFTY':
-        currentPrice = parseFloat(finniftyPrice.value)
-        break
-      case 'MIDCPNIFTY':
-        currentPrice = parseFloat(midcpniftyPrice.value)
-        break
-      case 'SENSEX':
-        currentPrice = parseFloat(sensexPrice.value)
-        break
-      case 'BANKEX':
-        currentPrice = parseFloat(bankexPrice.value)
-        break
-      default:
-        console.error(`Unknown master symbol: ${selectedMasterSymbol.value}`)
-        return
+  const contracts = (strikes) => strikes.filter(strike =>
+    strike.expiryDate === expiryDate && strike.securityId && strike.tradingSymbol &&
+    Number.isFinite(Number(strike.strikePrice)) && Number(strike.strikePrice) > 0
+  ).sort((a, b) => Number(a.strikePrice) - Number(b.strikePrice))
+  callStrikes.value = contracts(data.callStrikes)
+  putStrikes.value = contracts(data.putStrikes)
+  const currentCall = callStrikes.value.find(strike => strike.securityId === selectedCallStrike.value.securityId)
+  const currentPut = putStrikes.value.find(strike => strike.securityId === selectedPutStrike.value.securityId)
+  const prices = { NIFTY: niftyPrice, BANKNIFTY: bankNiftyPrice, FINNIFTY: finniftyPrice,
+    MIDCPNIFTY: midcpniftyPrice, SENSEX: sensexPrice, BANKEX: bankexPrice }
+  const spot = Number(prices[selectedMasterSymbol.value]?.value)
+  const selectAtm = forceUpdate || pendingAtmSymbol === selectedMasterSymbol.value
+  if (!Number.isFinite(spot) || spot <= 0) {
+    if (forceUpdate) pendingAtmSymbol = selectedMasterSymbol.value
+    selectedCallStrike.value = currentCall ?? {}
+    selectedPutStrike.value = currentPut ?? {}
+  } else {
+    const nearest = (strikes, offset: number) => {
+      if (!strikes.length) return {}
+      let index = 0
+      for (let candidate = 1; candidate < strikes.length; candidate++) {
+        if (Math.abs(Number(strikes[candidate].strikePrice) - spot) <
+            Math.abs(Number(strikes[index].strikePrice) - spot)) index = candidate
+      }
+      return strikes[Math.max(0, Math.min(strikes.length - 1, index + offset))]
     }
-
-    if (currentPrice && !isNaN(currentPrice) && filteredCallStrikes.length > 0) {
-      const nearestStrikeIndex = filteredCallStrikes.findIndex(
-        (strike) =>
-          Math.abs(strike.strikePrice - currentPrice) ===
-          Math.min(...filteredCallStrikes.map((s) => Math.abs(s.strikePrice - currentPrice)))
-      )
-
-      const callOffsetIndex = nearestStrikeIndex - parseInt(callStrikeOffset.value)
-      const putOffsetIndex = nearestStrikeIndex + parseInt(putStrikeOffset.value)
-
-      selectedCallStrike.value = filteredCallStrikes[callOffsetIndex] || {}
-      selectedPutStrike.value = filteredPutStrikes[putOffsetIndex] || {}
-    }
-
-    if (synchronizeOnLoad.value) {
-      synchronizeStrikes()
-      synchronizeOnLoad.value = false
-    }
-
-    defaultCallSecurityId.value = selectedCallStrike.value.securityId || 'N/A'
-    defaultPutSecurityId.value = selectedPutStrike.value.securityId || 'N/A'
+    selectedCallStrike.value = !selectAtm && currentCall ? currentCall :
+      nearest(callStrikes.value, -(parseInt(callStrikeOffset.value) || 0))
+    selectedPutStrike.value = !selectAtm && currentPut ? currentPut :
+      nearest(putStrikes.value, parseInt(putStrikeOffset.value) || 0)
+    pendingAtmSymbol = null
+    synchronizeOnLoad.value = false
   }
+  updateSecurityIds()
 }
 export const synchronizeStrikes = () => {
   synchronizeCallStrikes()

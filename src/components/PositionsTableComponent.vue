@@ -9,6 +9,7 @@
                     <th scope="col">Symbol</th>
                     <th scope="col">Qty</th>
                     <th scope="col">Side</th>
+                    <th scope="col" class="text-nowrap">SL-LMT</th>
                     <th scope="col" class="text-nowrap">SL</th>
                     <th scope="col">LTP</th>
                     <th scope="col" class="text-nowrap">Target</th>
@@ -50,6 +51,11 @@
                         </td>
                         <td :class="{ 'text-success': Number(position.netqty) > 0, 'text-danger': Number(position.netqty) < 0 }">
                             {{ Number(position.netqty) > 0 ? 'BUY' : Number(position.netqty) < 0 ? 'SELL' : '-' }} </td>
+                        <td>
+                            <button v-if="hasOpenQuantity(position)" type="button" class="btn btn-outline-success btn-xs"
+                                :aria-label="'Place SL-LMT for ' + position.tsym"
+                                @click="$emit('place-stop-order', position)">+</button>
+                        </td>
                         <td>-</td>
                         <td style="width: 80px;"
                             :class="{ 'text-success': parseFloat(String(positionLTPs[position.tsym])) > parseFloat(String(position.totbuyavgprc)), 'text-danger': parseFloat(String(positionLTPs[position.tsym])) < parseFloat(String(position.totbuyavgprc)) }">
@@ -93,6 +99,11 @@
                         <td :class="lot.remainingQuantity > 0 ? 'text-success' : 'text-secondary'">{{ lot.remainingQuantity }}</td>
                         <td :class="{ 'text-success': lot.side === 'BUY', 'text-danger': lot.side === 'SELL' }">{{ lot.side }}</td>
                         <td>
+                            <button v-if="lot.remainingQuantity > 0" type="button" class="btn btn-outline-success btn-xs"
+                                :aria-label="'Place SL-LMT for group ' + lot.groupId"
+                                @click="$emit('place-stop-order', position, lot.remainingQuantity)">+</button>
+                        </td>
+                        <td>
                             <BrokerStopLevel v-if="managed" :symbol="position.tsym" :lot-id="lot.lotId"
                                 :group-id="lot.groupId" :member-lot-ids="lot.groupLotIds" field="trigger" />
                             <EditableRiskValue v-else-if="lot.remainingQuantity > 0" :value="lot.stopLoss"
@@ -125,7 +136,7 @@
                     </template>
                 </template>
                 <tr v-else>
-                    <td colspan="13" class="text-center">
+                    <td colspan="14" class="text-center">
                         No positions on selected broker {{ selectedBroker.brokerName }}
                     </td>
                 </tr>
@@ -159,6 +170,9 @@
                 <div class="d-flex justify-content-between align-items-center mb-2">
                     <div>
                         <small>Qty: {{ position.netqty }}</small>
+                        <button v-if="hasOpenQuantity(position)" type="button" class="btn btn-outline-success btn-xs ms-2"
+                            :aria-label="'Place SL-LMT for ' + position.tsym"
+                            @click="$emit('place-stop-order', position)">SL-LMT +</button>
                         <button v-if="position.netqty != 0" type="button" class="btn btn-outline-secondary btn-xs ms-2"
                             :aria-label="expandedSymbols.has(position.tsym) ? 'Hide lot groups' : 'Show lot groups'"
                             :aria-expanded="expandedSymbols.has(position.tsym)" @click="toggleGroups(position.tsym)">
@@ -196,6 +210,9 @@
                             <span :title="lot.unrealizedPnl == null ? 'Lot price information is unavailable' : undefined">U.P&amp;L: {{ formatPrice(lot.unrealizedPnl) }}</span>
                         </div>
                         <div class="d-flex gap-2 mt-2">
+                            <button v-if="lot.remainingQuantity > 0" type="button" class="btn btn-outline-success btn-xs"
+                                :aria-label="'Place SL-LMT for group ' + lot.groupId"
+                                @click="$emit('place-stop-order', position, lot.remainingQuantity)">SL-LMT +</button>
                             <span>SL: <BrokerStopLevel v-if="managed" :symbol="position.tsym" :lot-id="lot.lotId"
                                 :group-id="lot.groupId" :member-lot-ids="lot.groupLotIds" field="trigger" />
                                 <EditableRiskValue v-else-if="lot.remainingQuantity > 0" :value="lot.stopLoss"
@@ -261,6 +278,7 @@ defineEmits([
     'edit-lot-stoploss',
     'edit-lot-target',
     'exit-lot',
+    'place-stop-order',
 ])
 
 
@@ -286,6 +304,10 @@ watch(() => props.positions.map(position => position.tsym).join(','), () => {
 const toggleGroups = (symbol: string) => {
     if (expandedSymbols.has(symbol)) expandedSymbols.delete(symbol)
     else expandedSymbols.add(symbol)
+}
+const hasOpenQuantity = (position: BrokerPosition) => {
+    const quantity = Number(position.netqty ?? position.netQty)
+    return Number.isFinite(quantity) && quantity !== 0
 }
 
 

@@ -1,4 +1,4 @@
-import { ref, shallowRef, reactive, watch } from 'vue'
+import { computed, ref, shallowRef, reactive, watch } from 'vue'
 import { useLocalStorage } from '@vueuse/core'
 import type {
   BrokerAccount,
@@ -221,12 +221,25 @@ export const accountRefreshHandler = shallowRef<(() => void | Promise<void>) | n
 // Persistent notices shown in the navigation notification dropdown
 export const systemNotices = ref<string[]>([])
 
-// Latest broker/order message, shown under the order buttons for 10 seconds
-export const brokerMessage = ref('')
-let brokerMessageTimer: ReturnType<typeof setTimeout> | undefined
+export const spotNotificationMessages = ref<string[]>([])
+export const brokerMessage = computed(() =>
+  spotNotificationMessages.value[spotNotificationMessages.value.length - 1] ?? '')
+const spotNotificationTimers = new Map<string, ReturnType<typeof setTimeout>>()
+const showSpotNotification = (message: string) => {
+  if (!message) return
+  clearTimeout(spotNotificationTimers.get(message))
+  spotNotificationMessages.value = [...spotNotificationMessages.value.filter(item => item !== message), message]
+  spotNotificationTimers.set(message, setTimeout(() => {
+    spotNotificationMessages.value = spotNotificationMessages.value.filter(item => item !== message)
+    spotNotificationTimers.delete(message)
+  }, 10000))
+}
 watch([toastMessage, showToast], ([message, visible]) => {
   if (!message || !visible) return
-  brokerMessage.value = message
-  clearTimeout(brokerMessageTimer)
-  brokerMessageTimer = setTimeout(() => { brokerMessage.value = '' }, 10000)
+  showSpotNotification(message)
+}, { flush: 'sync' })
+watch(() => [...systemNotices.value], (notices, previous) => {
+  for (const notice of notices) {
+    if (!previous.includes(notice)) showSpotNotification(notice)
+  }
 }, { flush: 'sync' })

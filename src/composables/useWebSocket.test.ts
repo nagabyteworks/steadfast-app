@@ -9,7 +9,8 @@ import {
   socket,
   wsConnectionState,
   reconnectAttempts,
-  reconnectTimeout
+  reconnectTimeout, sensexPrice, latestCallLTP, lastMarketDataAt,
+  positionSecurityIds, flatTradePositionBook, positionLTPs, positionLTPUpdatedAt
 } from '@/stores/globalStore'
 import { brokerStatus } from '@/composables/useBrokerFunctions'
 import { connectWebSocket, disconnectWebSocket, handleWebSocketMessage } from './useWebSocket'
@@ -155,5 +156,33 @@ describe('broker WebSocket lifecycle', () => {
     expect(reconnectAttempts.value).toBe(5)
     expect(wsConnectionState.value).toBe('error')
     expect(reconnectTimeout.value).toBeNull()
+  })
+
+  it('uses canonical SENSEX exchange/token data and does not certify REST snapshots as live', () => {
+    selectedMasterSymbol.value = 'SENSEX'
+    sensexPrice.value = 'N/A'
+    latestCallLTP.value = 100
+    defaultCallSecurityId.value = '1'
+    lastMarketDataAt.value = null
+    handleWebSocketMessage({ data: JSON.stringify({ e: 'NSE', tk: 1, lp: '250', quoteAt: 0 }) })
+    expect(sensexPrice.value).toBe('N/A')
+    handleWebSocketMessage({ data: JSON.stringify({ e: 'BSE', tk: 1, lp: '85000', quoteAt: 0 }) })
+    expect(sensexPrice.value).toBe(85000)
+    expect(latestCallLTP.value).toBe(250)
+    expect(lastMarketDataAt.value).toBe(0)
+    handleWebSocketMessage({ data: JSON.stringify({ e: 'BSE', tk: '1', lp: '85010', quoteAt: 1000 }) })
+    expect(lastMarketDataAt.value).toBe(1000)
+    handleWebSocketMessage({ data: JSON.stringify({ e: 'BSE', tk: '1', lp: '85010', quoteAt: 0 }) })
+    expect(lastMarketDataAt.value).toBe(1000)
+  })
+
+  it('matches position exchange as well as numeric token and preserves replay timestamps', () => {
+    positionSecurityIds.value = { NIFTYCE: '12', SENSEXCE: '12' }
+    flatTradePositionBook.value = [{ tsym: 'NIFTYCE', exch: 'NFO' }, { tsym: 'SENSEXCE', exch: 'BFO' }]
+    positionLTPs.value = {}
+    positionLTPUpdatedAt.value = {}
+    handleWebSocketMessage({ data: JSON.stringify({ e: 'BFO', tk: 12, lp: '100', quoteAt: 0 }) })
+    expect(positionLTPs.value).toEqual({ SENSEXCE: 100 })
+    expect(positionLTPUpdatedAt.value.SENSEXCE).toBe(0)
   })
 })

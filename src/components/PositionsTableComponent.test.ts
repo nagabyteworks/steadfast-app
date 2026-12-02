@@ -54,12 +54,12 @@ const setupGroupedPosition = () => {
   riskSyncAvailable.value = true
 }
 
-it('shows entry-order groups without an SL-LMT column or client trailing controls', () => {
+it('shows the SL-LMT action between Side and SL without client trailing controls', () => {
   setupGroupedPosition()
   const wrapper = mountTable()
 
   const headers = wrapper.findAll('thead th').map(header => header.text())
-  expect(headers).not.toContain('SL-LMT')
+  expect(headers.slice(4, 7)).toEqual(['Side', 'SL-LMT', 'SL'])
   expect(headers).toContain('Target')
   expect(headers).not.toContain('TSL')
   expect(headers).not.toContain('Target Trailing')
@@ -132,8 +132,8 @@ it('keeps broker position P&L independent of expired or incomplete lot groups', 
   })
 
   const cells = wrapper.find('tbody tr').findAll('td')
-  expect(cells[10].text()).toBe('600.00')
-  expect(cells[11].text()).toBe('750.00')
+  expect(cells[11].text()).toBe('600.00')
+  expect(cells[12].text()).toBe('750.00')
   expect(wrapper.text()).toContain('Realized: 600.00')
 })
 
@@ -142,7 +142,7 @@ it('marks lot realized P&L unavailable when an exit price is missing', () => {
   brokerLots.value = [{ ...lots[0], remainingQuantity: 50, exitAveragePrice: null }]
   const wrapper = mountTable()
 
-  const realized = wrapper.find('.lot-position-row').findAll('td')[10]
+  const realized = wrapper.find('.lot-position-row').findAll('td')[11]
   expect(realized.text()).toBe('-')
   expect(realized.attributes('title')).toBe('Lot realized P&L is unavailable')
   expect(wrapper.text()).toContain('R.P&L: -')
@@ -178,4 +178,19 @@ it('warns instead of inventing managed groups when the server ledger is empty', 
 
   expect(wrapper.findAll('.lot-position-row')).toHaveLength(0)
   expect(wrapper.text()).toContain('Lot groups need reconciliation; check broker')
+})
+
+it('offers position and group SL-LMT actions without requiring confirmed protection', async () => {
+  setupGroupedPosition()
+  brokerStops.value = []
+  const wrapper = mountTable()
+  await wrapper.find('tbody button[aria-label="Place SL-LMT for NIFTYCE"]').trigger('click')
+  expect(wrapper.emitted('place-stop-order')?.[0]).toEqual([expect.objectContaining({ tsym: 'NIFTYCE' })])
+  await wrapper.find('tbody button[aria-label="Place SL-LMT for group ENTRY-1"]').trigger('click')
+  expect(wrapper.emitted('place-stop-order')?.[1]).toEqual([expect.objectContaining({ tsym: 'NIFTYCE' }), 150])
+  flatTradePositionBook.value = [{ ...position, netqty: '0' }]
+  const closed = mount(PositionsTableComponent, {
+    props: { selectedBroker: { brokerName: 'Flattrade' }, positions: [{ ...position, netqty: '0' }] }
+  })
+  expect(closed.find('tbody button[aria-label="Place SL-LMT for NIFTYCE"]').exists()).toBe(false)
 })

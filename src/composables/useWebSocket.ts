@@ -15,7 +15,7 @@ import {
   defaultCallSecurityId,
   defaultPutSecurityId,
   currentSubscriptions,
-  exchangeSymbols,
+  symbolData,
   niftyPrice,
   bankNiftyPrice,
   finniftyPrice,
@@ -263,8 +263,9 @@ export const handleWebSocketMessage = (event) => {
     }
 
     const lastPrice = Number(data.lp)
-    if (data.tk && data.lp !== undefined && Number.isFinite(lastPrice)) {
-      lastMarketDataAt.value = Date.now()
+    if (data.tk && data.lp !== undefined && Number.isFinite(lastPrice) && lastPrice > 0) {
+      lastMarketDataAt.value = Math.max(lastMarketDataAt.value || 0,
+        Number.isFinite(data.quoteAt) ? data.quoteAt : Date.now())
       updateMasterSymbolPrice(data)
       updateOptionPrices(data)
       updatePositionLTPs(data)
@@ -275,8 +276,9 @@ export const handleWebSocketMessage = (event) => {
 }
 
 export const updateMasterSymbolPrice = (quoteData) => {
-  const symbolInfo = exchangeSymbols.value.symbolData[selectedMasterSymbol.value]
-  if (symbolInfo && quoteData.tk === symbolInfo.exchangeSecurityId) {
+  const symbolInfo = symbolData[selectedMasterSymbol.value]
+  if (symbolInfo && String(quoteData.tk) === symbolInfo.exchangeSecurityId &&
+      (!quoteData.e || quoteData.e === symbolInfo.exchangeCode)) {
     const priceMap = {
       NIFTY: niftyPrice,
       BANKNIFTY: bankNiftyPrice,
@@ -318,12 +320,13 @@ export const updateOptionPrices = (quoteData) => {
     return
   }
 
-  if (quoteData.tk === defaultCallSecurityId.value) {
+  const sameExchange = !quoteData.e || quoteData.e === getExchangeSegment()
+  if (sameExchange && String(quoteData.tk) === String(defaultCallSecurityId.value)) {
     latestCallLTP.value = newPrice
     if (percentChange !== undefined) callPercentChange.value = percentChange
     // console.log('Updated Call LTP:', newPrice)
     updateOHLCIfNotEmpty('call', quoteData)
-  } else if (quoteData.tk === defaultPutSecurityId.value) {
+  } else if (sameExchange && String(quoteData.tk) === String(defaultPutSecurityId.value)) {
     latestPutLTP.value = newPrice
     if (percentChange !== undefined) putPercentChange.value = percentChange
     // console.log('Updated Put LTP:', newPrice)
@@ -333,7 +336,9 @@ export const updateOptionPrices = (quoteData) => {
 
 export const updatePositionLTPs = (quoteData) => {
   const positionTsym = Object.keys(positionSecurityIds.value).find(
-    (tsym) => positionSecurityIds.value[tsym] === quoteData.tk
+    (tsym) => String(positionSecurityIds.value[tsym]) === String(quoteData.tk) &&
+      (!quoteData.e || [...flatTradePositionBook.value, ...shoonyaPositionBook.value]
+        .some(position => position.tsym === tsym && position.exch === quoteData.e))
   )
 
   if (positionTsym) {
@@ -346,7 +351,7 @@ export const updatePositionLTPs = (quoteData) => {
       }
       positionLTPUpdatedAt.value = {
         ...positionLTPUpdatedAt.value,
-        [positionTsym]: Date.now()
+        [positionTsym]: Number.isFinite(quoteData.quoteAt) ? quoteData.quoteAt : Date.now()
       }
       const percentChange = readPercentChange(quoteData)
       if (percentChange !== undefined) {
@@ -382,7 +387,7 @@ export const updateOHLCIfNotEmpty = (type, data) => {
 export const subscribeToMasterSymbol = () => {
   if (!isWebSocketReady()) return
 
-  const symbolInfo = exchangeSymbols.value.symbolData[selectedMasterSymbol.value]
+  const symbolInfo = symbolData[selectedMasterSymbol.value]
   if (symbolInfo) {
     const symbolToSubscribe = `${symbolInfo.exchangeCode}|${symbolInfo.exchangeSecurityId}`
     const previousSymbol = currentSubscriptions.value.masterSymbolExchangeCode &&

@@ -52,6 +52,7 @@ import {
 
 import { requiresManagedExit, protectionBusy } from '@/stores/brokerProtection'
 import { groupedLotPositionsBySymbol } from './useLotPositions'
+import type { SymbolStrike } from '@/types/domain'
 
 const getCurrentLTP = (optionType) => {
   const price = Number(optionType === 'CALL' ? latestCallLTP.value : latestPutLTP.value)
@@ -141,12 +142,60 @@ export const prepareOrderPayload = (
       throw new Error('Unsupported broker')
   }
 }
+export const submitStopLossOrder = async (details: {
+  strike: SymbolStrike; optionType: string; transactionType: string; exchange: string;
+  product: string; quantity: number; triggerPrice: number; limitPrice: number;
+}) => {
+  let requestInFlight = false
+  let acknowledged = false
+  try {
+    if (!Number.isSafeInteger(details.quantity) || details.quantity <= 0) {
+      throw new Error('Enter a positive whole-contract lot quantity')
+    }
+    const order = prepareOrderPayload(details.transactionType, details.optionType, details.strike,
+      details.exchange, details)
+    order.qty = String(details.quantity)
+    order.prd = getProductTypeValue(details.product)
+    const broker = selectedBroker.value?.brokerName
+    if (!['Flattrade', 'Shoonya'].includes(broker)) throw new Error('Unsupported broker')
+    const brokerPath = broker === 'Flattrade' ? 'flattrade' : 'shoonya'
+    const credential = localStorage.getItem(broker === 'Flattrade' ? 'FLATTRADE_API_TOKEN' : 'SHOONYA_API_TOKEN')
+    requestInFlight = true
+    const response = await axios.post(`${BASE_URL}/${brokerPath}/${broker === 'Flattrade' ? 'stopOrder' : 'placeOrder'}`,
+      qs.stringify(order), {
+        headers: {
+          ...(!usesServerManagedAccount && { Authorization: `Bearer ${credential}` }),
+          'Content-Type': 'application/x-www-form-urlencoded'
+        }
+      })
+    if (response?.data?.stat !== 'Ok' || typeof response.data.norenordno !== 'string' || !response.data.norenordno.trim()) {
+      requestInFlight = false
+      throw new Error(response?.data?.stat === 'Not_Ok' && typeof response.data.emsg === 'string'
+        ? `Broker rejected the stop order: ${response.data.emsg}`
+        : 'Stop order status is uncertain. Check broker status before retrying.')
+    }
+    requestInFlight = false
+    acknowledged = true
+    toastMessage.value = 'Stop order placed/updated. Check confirmed broker status; a triggered limit may remain unfilled.'
+    showToast.value = true
+    await updateOrdersAndPositions()
+    return true
+  } catch (error) {
+    logRequestError('Unable to submit stop order', error)
+    toastMessage.value = acknowledged ? 'Stop order acknowledged, but refreshing broker status failed. Check broker status before retrying.'
+      : typeof error.response?.data?.message === 'string' ? error.response.data.message
+      : requestInFlight ? 'Stop order status is uncertain. Check broker status before retrying.'
+      : error.message || 'Unable to submit stop order.'
+    showToast.value = true
+    return false
+  }
+}
 export const placeOrder = async (transactionType, drvOptionType, stopOrder?: { triggerPrice: number; limitPrice: number }) => {
   let acknowledgedLots = 0
   let requestInFlight = false
   try {
     if (stopOrder && usesServerManagedAccount) {
-      throw new Error('Use the managed group protection dialog for stop-loss orders')
+      throw new Error('Use the stop-loss order dialog for SL-LMT orders')
     }
     let selectedStrike =
       drvOptionType === 'CALL' ? selectedCallStrike.value : selectedPutStrike.value

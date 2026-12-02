@@ -16,9 +16,9 @@
         Automatic synchronization will resume when broker data is available.
       </div>
       <fieldset>
-        <div class="row">
+        <div class="trade-controls">
           <!-- Master Symbol Selection -->
-          <div class="col-6 col-md-4 col-lg-2">
+          <div>
             <label for="MasterSymbol" class="form-label mb-0 small">Master Symbol</label>
             <select id="MasterSymbol" class="form-select form-select-sm" aria-label="Master Symbol"
               v-model="selectedMasterSymbol">
@@ -29,7 +29,7 @@
           </div>
 
           <!-- Expiry Date Selection -->
-          <div class="col-6 col-md-4 col-lg-2">
+          <div>
             <label for="Expiry" class="form-label mb-0 small">Expiry Date</label>
             <select id="Expiry" class="form-select form-select-sm" aria-label="Expiry" v-model="selectedExpiry"
              >
@@ -40,7 +40,7 @@
           </div>
 
           <!-- Product Type Selection -->
-          <div class="col-6 col-md-4 col-lg-2">
+          <div>
             <label for="ProductType" class="form-label mb-0 small">Product Type</label>
             <select id="ProductType" class="form-select form-select-sm" v-model="selectedProductType"
               aria-label="ProductType">
@@ -51,7 +51,7 @@
           </div>
 
           <!-- Quantity Selection -->
-          <div class="col-6 col-md-4 col-lg-2">
+          <div>
             <label for="Quantity" class="form-label mb-0 small">
               {{ selectedLots }} Lot{{ selectedLots !== 1 ? 's' : '' }} / Quantity
             </label>
@@ -65,10 +65,10 @@
           </div>
 
           <!-- Order Type -->
-          <div class="col-6 col-md-4 col-lg-2 mt-md-1 mt-lg-2">
+          <div>
             <label for="OrderType" class="form-label mb-0 small">Order Type</label>
             <div class="input-group input-group-sm">
-              <select id="OrderType" class="form-select form-select-sm w-75" aria-label="OrderType"
+              <select id="OrderType" class="form-select form-select-sm" aria-label="OrderType"
                 v-model="selectedOrderType"
                 @change="handleOrderTypeChange">
                 <option v-for="(displayType, index) in displayOrderTypes" :key="orderTypes[index]"
@@ -79,9 +79,7 @@
             </div>
           </div>
 
-          <div class="col-12 col-md-6 col-lg-4 mt-md-1 mt-lg-2">
-            <div class="row g-0">
-              <div class="col-4">
+              <div>
                 <label for="stoplossValue" class="form-label mb-0 small">SL</label>
                 <div class="input-group input-group-sm">
                   <input type="number" class="form-control form-control-sm" id="stoplossValue"
@@ -90,7 +88,7 @@
                   <span class="input-group-text">pt</span>
                 </div>
               </div>
-              <div class="col-4">
+              <div>
                 <label for="targetValue" class="form-label mb-0 small">T</label>
                 <div class="input-group input-group-sm">
                   <input type="number" class="form-control form-control-sm" id="targetValue"
@@ -99,7 +97,7 @@
                   <span class="input-group-text">pt</span>
                 </div>
               </div>
-              <div class="col-4">
+              <div>
                 <label for="targetTrailValue" class="form-label mb-0 small">TT</label>
                 <div class="input-group input-group-sm">
                   <input type="number" class="form-control form-control-sm" id="targetTrailValue"
@@ -108,11 +106,8 @@
                   <span class="input-group-text">pt</span>
                 </div>
               </div>
-            </div>
-          </div>
-
           <!-- 1 Click Keys -->
-          <div class="d-none d-md-block col-6 col-md-4 col-lg-2 mt-md-1 mt-lg-2">
+          <div class="d-none d-md-block">
             <label for="enableHotKeys" class="form-label mb-0 small">1 Click Keys</label>
             <div class="form-check form-switch">
               <input class="form-check-input" type="checkbox" id="enableHotKeys" v-model="enableHotKeys"
@@ -156,7 +151,7 @@
                 </span>
 
                 <span class="ms-md-2 fw-bold text-secondary">
-                  ₹{{ formatPrice(parseFloat(String(latestCallLTP)) * selectedQuantity) }}
+                  ₹{{ optionOrderValue(latestCallLTP) }}
                 </span>
               </div>
             </div>
@@ -235,6 +230,10 @@
             <!-- LTP Range Bar for Live Underlying Price -->
             <LtpRangeBarComponent v-if="showLTPRangeBar" :ltpRangeWidth="ltpRangeWidth"
               :openMarkerPosition="openMarkerPosition" :lowPrice="masterLowPrice" :highPrice="masterHighPrice" />
+            <div class="small mt-2 broker-message text-break" role="status" aria-live="polite"
+              v-if="spotNotificationMessages.length">
+              <div v-for="message in spotNotificationMessages" :key="message" class="mb-1">{{ message }}</div>
+            </div>
           </div>
 
           <!-- Put Strike Selection -->
@@ -257,7 +256,7 @@
               </div>
               <div class="col-12 mt-2 d-flex flex-column-reverse flex-md-row align-items-start align-items-md-center justify-content-between">
                 <span class="ms-md-2 fw-bold text-secondary">
-                  ₹{{ formatPrice(parseFloat(String(latestPutLTP)) * selectedQuantity) }}
+                  ₹{{ optionOrderValue(latestPutLTP) }}
                 </span>
                 <span>
                   <span>LTP: </span>
@@ -367,8 +366,6 @@
                 Cancel Orders
               </button>
             </div>
-            <div class="small mt-3 pb-2 broker-message text-break" role="status" aria-live="polite"
-              v-if="brokerMessage">{{ brokerMessage }}</div>
           </div>
           <!-- Put Strike Buy/Sell Buttons -->
           <div class="order-2 order-md-3 order-lg-3 col-6 col-md-4 col-lg-4 text-end">
@@ -494,6 +491,7 @@
                 :selected-positions-set="selectedFlattradePositionsSet"
                 @update:selected-positions-set="selectedFlattradePositionsSet = $event"
                 @exit-position="closePositionLots"
+                @place-stop-order="showPositionStopOrder"
                 @edit-lot-stoploss="editLotStoploss" @edit-lot-target="editLotTarget" @exit-lot="exitSingleLot" />
 
               <!-- Shoonya Positions -->
@@ -502,6 +500,7 @@
                 :selected-positions-set="selectedShoonyaPositionsSet"
                 @update:selected-positions-set="selectedShoonyaPositionsSet = $event"
                 @exit-position="closePositionLots"
+                @place-stop-order="showPositionStopOrder"
                 @edit-lot-stoploss="editLotStoploss" @edit-lot-target="editLotTarget" @exit-lot="exitSingleLot" />
 
               <p class="text-warning my-2" role="alert">
@@ -617,24 +616,23 @@
       <div class="modal-content">
         <div class="modal-header">
           <h1 class="modal-title fs-6" id="PlaceStopLossOrderWindowLabel">
-            {{ stopOrder.entrySide === 'BUY' ? 'SELL' : 'BUY' }} SL {{ stopOrder.optionType }}:
-            {{ selectedMasterSymbol }} {{ stopOrder.strike?.strikePrice }} {{ stopOrder.strike?.expiryDate }}
+            {{ stopOrder.entrySide === 'BUY' ? 'SELL' : 'BUY' }} SL: {{ stopOrder.symbolLabel }}
           </h1>
           <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"
             :disabled="stopOrder.busy"></button>
         </div>
         <form @submit.prevent="submitStopLossOrder">
           <div class="modal-body">
-            <p class="small text-secondary">Protective opposite-side SL-LMT. Prices are filled once from LTP and SL points;
-              manual edits are preserved. Existing group protection is updated, not duplicated.</p>
-            <div v-if="stopOrder.groups.length > 1" class="mb-3">
-              <label for="StopLossGroup" class="form-label mb-0">Entry order group</label>
-              <select id="StopLossGroup" class="form-select" v-model="stopOrder.groupId" :disabled="stopOrder.busy">
-                <option value="">Select a group</option>
-                <option v-for="group in stopOrder.groups" :key="group.groupId" :value="group.groupId">
-                  {{ group.groupId }} ({{ group.quantity }} quantity)
-                </option>
-              </select>
+            <p class="small text-secondary">Prices are filled once from LTP and SL points; manual edits are preserved.
+              A matching pending stop is updated when possible; otherwise a new SL-LMT is placed.
+              Manage remaining orders to prevent over-closing or reversing a position.</p>
+            <div class="mb-3">
+              <label for="StopLossLots" class="form-label mb-0">Lots / Quantity</label>
+              <div class="input-group">
+                <input type="number" id="StopLossLots" class="form-control" v-model="stopOrder.lots"
+                  min="1" step="1" :disabled="stopOrder.busy" />
+                <span class="input-group-text">{{ Number.isFinite(stopOrder.quantity) ? stopOrder.quantity : '-' }}</span>
+              </div>
             </div>
             <div class="mb-3">
               <label for="StopLossLimitPrice" class="form-label mb-0">SL Limit Price</label>
@@ -646,8 +644,8 @@
               <input type="number" id="StopLossTriggerPrice" class="form-control" v-model="stopOrder.triggerPrice"
                 min="0.05" step="0.05" :disabled="stopOrder.busy" />
             </div>
-            <div v-if="stopOrder.error || stopOrder.priceError" class="text-danger small mt-2" role="alert">
-              {{ stopOrder.error || stopOrder.priceError }}
+            <div v-if="stopOrder.error || stopOrder.priceError || stopOrder.lotsError" class="text-danger small mt-2" role="alert">
+              {{ stopOrder.error || stopOrder.priceError || stopOrder.lotsError }}
             </div>
           </div>
           <div class="modal-footer">
@@ -716,7 +714,7 @@ import {
   putClosePrice,
   wsConnectionState, productionAccountError, flattradePositionsStale,
   flattradePositionsLastUpdatedAt, lastMarketDataAt, brokerStreamHealth,
-  masterPercentChange, brokerMessage, systemNotices, riskRules, reconciliationRequired, riskSyncAvailable,
+  masterPercentChange, spotNotificationMessages, systemNotices, riskRules, reconciliationRequired, riskSyncAvailable,
   reconciliationStatus,
 } from '@/stores/globalStore'
 
@@ -803,6 +801,16 @@ const isServerManaged = usesServerManagedAccount;
 const staleDismissed = ref(false);
 const bothOrdersBusy = ref(false);
 const stopOrder = reactive(useStopLossOrder())
+const optionOrderValue = (ltp: string | number) => {
+  const price = Number(ltp)
+  const value = price * selectedQuantity.value
+  return Number.isFinite(value) && price > 0 ? formatPrice(value) : '-'
+}
+const showPositionStopOrder = (position, quantity?: number) => {
+  stopOrder.openPosition(position, quantity)
+  const element = document.getElementById('PlaceStopLossOrderWindow')
+  if (element) Modal.getOrCreateInstance(element).show()
+}
 const submitStopLossOrder = async () => {
   if (await stopOrder.submit()) {
     const element = document.getElementById('PlaceStopLossOrderWindow')
@@ -1046,3 +1054,24 @@ onBeforeUnmount(() => {
 
 
 </script>
+
+<style scoped>
+.trade-controls {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+  align-items: end;
+  gap: 8px;
+}
+
+.trade-controls > div {
+  min-width: 0;
+}
+
+@media (min-width: 1200px) {
+  .trade-controls {
+    grid-template-columns: minmax(150px, 1.4fr) minmax(155px, 1.4fr)
+      minmax(100px, 0.9fr) minmax(125px, 1fr) minmax(135px, 1.1fr)
+      repeat(3, minmax(80px, 0.65fr)) minmax(115px, 1fr);
+  }
+}
+</style>

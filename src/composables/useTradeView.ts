@@ -117,9 +117,7 @@ import {
   updateAvailableQuantities,
   orderTypes,
   updateSelectedQuantity,
-  updateStrikesForExpiry,
-  synchronizeCallStrikes,
-  synchronizePutStrikes
+  updateStrikesForExpiry
 } from '@/composables/useTradeConfiguration'
 
 // Portfolio Management Composables
@@ -739,9 +737,7 @@ watch(selectedMasterSymbol, (newValue, oldValue) => {
 
   setDefaultExpiry()
 
-  // Force re-synchronization of strikes
-  synchronizeCallStrikes()
-  synchronizePutStrikes()
+  updateStrikesForExpiry(selectedExpiry.value, true)
 
   // Update subscriptions
   debouncedUpdateSubscriptions()
