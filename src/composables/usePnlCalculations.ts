@@ -76,8 +76,13 @@ export const calculateUnrealizedProfit = (position) => {
   const netAvgPrice = parseFloat(position.netavgprc || position.averagePrice)
   const priceFactor = parseFloat(position.prcftr || position.multiplier || 1)
 
-  if (ltp && !isNaN(netQty) && !isNaN(netAvgPrice)) {
-    return netQty * (ltp - netAvgPrice) * priceFactor
+  if (netQty === 0) return 0
+  if (Number.isFinite(Number(ltp)) && Number(ltp) > 0 && Number.isFinite(netQty) &&
+      Number.isFinite(netAvgPrice) && Number.isFinite(priceFactor) && priceFactor > 0) {
+    return netQty * (Number(ltp) - netAvgPrice) * priceFactor
+  }
+  if (position.urmtom != null && position.urmtom !== '' && Number.isFinite(Number(position.urmtom))) {
+    return Number(position.urmtom)
   }
   return 0
 }

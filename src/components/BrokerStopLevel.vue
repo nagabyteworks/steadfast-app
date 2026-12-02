@@ -18,7 +18,7 @@
     {{ mixed ? 'Mixed' : value ?? (row.state === 'uncertain' ? 'Check broker' : 'Pending') }}
   </span>
   <span v-else-if="value != null">{{ value }}</span>
-  <span v-else>—</span>
+  <span v-else title="No confirmed broker stop for this group">Check broker</span>
 </template>
 
 <script setup lang="ts">

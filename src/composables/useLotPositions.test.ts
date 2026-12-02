@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import {
   currentTime, flatTradePositionBook, positionLTPs, selectedBroker, showToast, toastMessage
 } from '@/stores/globalStore'
-import { brokerLots, exitableLotCount, groupedLotPositionsBySymbol, saveLotProtection } from './useLotPositions'
+import { brokerLots, deriveLotPositions, exitableLotCount, groupedLotPositionsBySymbol, saveLotProtection } from './useLotPositions'
 
 vi.mock('@/api/lots', () => ({
   fetchLots: vi.fn(),
@@ -67,4 +67,44 @@ it('does not show an unconfirmed lot-level edit when the server rejects it', asy
   await saving
   expect(brokerLots.value[0].stopLoss).toBe(90)
   expect(toastMessage.value).toBe('A confirmed SL-LMT is required')
+})
+
+it('calculates unrealized lot P&L after reconciling excess entry quantity', () => {
+  const fills = [
+    { tsym: 'NIFTYCE', exch: 'NFO', prd: 'M', trantype: 'B', norenordno: 'ENTRY-1', flqty: '150', flprc: '100' }
+  ]
+  const derived = deriveLotPositions({ ...position, netqty: '75' }, fills, 110, 75)
+  expect(derived.map(item => item.remainingQuantity)).toEqual([75, 0])
+  expect(derived.map(item => item.unrealizedPnl)).toEqual([750, 0])
+})
+
+it('applies the broker price factor and does not invent missing lot exit prices', () => {
+  selectedBroker.value = { brokerName: 'Flattrade' }
+  flatTradePositionBook.value = [{ ...position, netqty: '50', prcftr: '2' }]
+  positionLTPs.value = { NIFTYCE: 110 }
+  brokerLots.value = [lot('L1', { remainingQuantity: 50, exitAveragePrice: null, realizedPnl: 0 })]
+
+  const [group] = groupedLotPositionsBySymbol.value['NIFTYCE']
+  expect(group.realizedPnl).toBeNull()
+  expect(group.unrealizedPnl).toBe(1000)
+})
+
+it('does not show an unrealized amount when the lot has no usable price', () => {
+  selectedBroker.value = { brokerName: 'Flattrade' }
+  flatTradePositionBook.value = [{ ...position, lp: null }]
+  brokerLots.value = [lot('L1')]
+
+  expect(groupedLotPositionsBySymbol.value['NIFTYCE'][0].unrealizedPnl).toBeNull()
+})
+
+it('calculates short lot gains and confirmed realized P&L with the price factor', () => {
+  selectedBroker.value = { brokerName: 'Flattrade' }
+  flatTradePositionBook.value = [{ ...position, netqty: '-50', prcftr: '2', lp: 90 }]
+  brokerLots.value = [lot('L1', {
+    side: 'short', remainingQuantity: 50, exitAveragePrice: 95, realizedPnl: 125
+  })]
+
+  const [group] = groupedLotPositionsBySymbol.value['NIFTYCE']
+  expect(group.realizedPnl).toBe(250)
+  expect(group.unrealizedPnl).toBe(1000)
 })

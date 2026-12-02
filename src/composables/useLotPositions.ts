@@ -14,6 +14,7 @@ import {
 import { fetchLots, syncLots, updateLotProtection, exitLots, exitLot } from '@/api/lots'
 import { syncRiskRules } from '@/composables/useRiskManagement'
 import { ownsLot, protectionBusy, stopFor, stopForGroup } from '@/stores/brokerProtection'
+import { usesServerManagedAccount } from '@/config/profile'
 
 export const brokerLots = ref([])
 let latestRead = 0
@@ -32,6 +33,21 @@ export const syncLotLedger = async () => {
   } catch {
     if (read === latestRead) await refreshBrokerLots().catch(() => {})
   }
+}
+
+const priceFactor = (position) => {
+  const factor = Number(position.prcftr ?? position.multiplier ?? 1)
+  return Number.isFinite(factor) && factor > 0 ? factor : null
+}
+
+const unrealizedLotPnl = (lot, livePrice, factor) => {
+  if (Number(lot.remainingQuantity) === 0) return 0
+  const entry = Number(lot.entryAveragePrice)
+  if (lot.entryAveragePrice == null || !Number.isFinite(entry) || entry <= 0 ||
+      !Number.isFinite(livePrice) || livePrice <= 0 || factor == null ||
+      !['long', 'short', 'BUY', 'SELL'].includes(lot.side)) return null
+  const sign = lot.side === 'long' || lot.side === 'BUY' ? 1 : -1
+  return (livePrice - entry) * Number(lot.remainingQuantity) * sign * factor
 }
 
 export const deriveLotPositions = (position, trades = [], ltp = null, lotSize = null) => {
@@ -155,13 +171,6 @@ export const deriveLotPositions = (position, trades = [], ltp = null, lotSize = 
     legacy: true,
   }]
 
-  const livePrice = Number(ltp ?? position.lp)
-  for (const lot of lots) {
-    lot.unrealizedPnl = Number.isFinite(livePrice) &&
-      lot.entryAveragePrice != null
-      ? (livePrice - lot.entryAveragePrice) * lot.remainingQuantity * (netQty > 0 ? 1 : -1)
-      : 0
-  }
   if (lots.length > 0) {
     const openLots = lots.reduce((sum, lot) => sum + lot.remainingQuantity, 0)
     const targetOpenQty = Math.abs(netQty)
@@ -174,6 +183,14 @@ export const deriveLotPositions = (position, trades = [], ltp = null, lotSize = 
         excess -= trim
       }
     }
+  }
+  const livePrice = Number(ltp ?? position.lp)
+  const factor = priceFactor(position)
+  for (const lot of lots) {
+    lot.unrealizedPnl = unrealizedLotPnl(lot, livePrice, factor)
+    lot.realizedPnl = factor == null ||
+      (lot.quantity > lot.remainingQuantity && lot.exitAveragePrice == null)
+      ? null : lot.realizedPnl * factor
   }
   return lots
 }
@@ -190,14 +207,19 @@ export const lotPositionsBySymbol = computed(() => {
     const persisted = brokerLots.value.filter((lot) => lot.symbol === symbol)
     if (persisted.length) {
       const ltp = Number(positionLTPs.value[symbol] ?? position.lp)
+      const factor = priceFactor(position)
       return [symbol, persisted.map((lot) => ({
         ...lot,
         side: lot.side === 'long' ? 'BUY' : lot.side === 'short' ? 'SELL' : lot.side,
-        unrealizedPnl: Number.isFinite(ltp) && lot.entryAveragePrice != null
-          ? (ltp - Number(lot.entryAveragePrice)) * lot.remainingQuantity *
-            (lot.side === 'long' ? 1 : -1)
-          : 0,
+        realizedPnl: Number(lot.remainingQuantity) < Number(lot.quantity) &&
+          (!(Number(lot.exitAveragePrice) > 0) || !(Number(lot.entryAveragePrice) > 0))
+          || factor == null || lot.realizedPnl == null || !Number.isFinite(Number(lot.realizedPnl))
+          ? null : Number(lot.realizedPnl) * factor,
+        unrealizedPnl: unrealizedLotPnl(lot, ltp, factor),
       }))]
+    }
+    if (usesServerManagedAccount && selectedBroker.value?.brokerName === 'Flattrade') {
+      return [symbol, []]
     }
     const master = Object.keys(quantities.value).find((key) =>
       symbol?.startsWith(key))
@@ -245,8 +267,10 @@ export const groupedLotPositionsBySymbol = computed(() => {
         exitAveragePrice: closedQuantity ? exitValue / closedQuantity : null,
         stopLoss: commonLevel('stopLoss'),
         target: commonLevel('target'),
-        realizedPnl: members.reduce((sum, lot) => sum + Number(lot.realizedPnl || 0), 0),
-        unrealizedPnl: members.reduce((sum, lot) => sum + Number(lot.unrealizedPnl || 0), 0),
+        realizedPnl: members.some(lot => lot.realizedPnl == null) ? null :
+          members.reduce((sum, lot) => sum + Number(lot.realizedPnl), 0),
+        unrealizedPnl: members.some(lot => lot.unrealizedPnl == null) ? null :
+          members.reduce((sum, lot) => sum + Number(lot.unrealizedPnl), 0),
         status: remainingQuantity > 0
           ? members.some(lot => ['EXIT_PENDING', 'EXIT_PARTIALLY_FILLED', 'EXIT_COMPLETED'].includes(lot.status))
             ? 'EXIT_PENDING'

@@ -39,6 +39,7 @@
                         </td>
                         <td>
                             {{ formatTradingSymbol(position.tsym) }}
+                            <small v-if="lotsMismatch(position)" class="d-block text-warning">Lot groups need reconciliation; check broker</small>
                         </td>
                         <td :class="[
                             Number(position.netqty) > 0 ? 'text-success' :
@@ -57,7 +58,7 @@
                         <td>-</td>
                         <td>{{ formatPrice(position.totbuyavgprc) }}</td>
                         <td>{{ formatPrice(position.totsellavgprc) }}</td>
-                        <td :class="position.rpnl > 0 ? 'text-success' : position.rpnl < 0 ? 'text-danger' : null">
+                        <td :class="Number(position.rpnl) > 0 ? 'text-success' : Number(position.rpnl) < 0 ? 'text-danger' : null">
                             {{ formatPrice(position.rpnl) }}
                         </td>
                         <td
@@ -108,8 +109,10 @@
                         </td>
                         <td>{{ formatPrice(lot.entryAveragePrice) }}</td>
                         <td>{{ formatPrice(lot.exitAveragePrice) }}</td>
-                        <td :class="lot.realizedPnl > 0 ? 'text-success' : lot.realizedPnl < 0 ? 'text-danger' : null">{{ formatPrice(lot.realizedPnl) }}</td>
-                        <td :class="lot.unrealizedPnl > 0 ? 'text-success' : lot.unrealizedPnl < 0 ? 'text-danger' : null">{{ formatPrice(lot.unrealizedPnl) }}</td>
+                        <td :class="lot.realizedPnl > 0 ? 'text-success' : lot.realizedPnl < 0 ? 'text-danger' : null"
+                            :title="lot.realizedPnl == null ? 'Lot realized P&L is unavailable' : undefined">{{ formatPrice(lot.realizedPnl) }}</td>
+                        <td :class="lot.unrealizedPnl > 0 ? 'text-success' : lot.unrealizedPnl < 0 ? 'text-danger' : null"
+                            :title="lot.unrealizedPnl == null ? 'Lot price information is unavailable' : undefined">{{ formatPrice(lot.unrealizedPnl) }}</td>
                         <td>
                             <button v-if="isLotExitable(lot)"
                                 class="btn btn-outline-danger btn-xs"
@@ -137,6 +140,7 @@
                 <div class="d-flex justify-content-between align-items-center mb-2">
                     <div>
                         <strong>{{ formatTradingSymbol(position.tsym) }}</strong>
+                        <small v-if="lotsMismatch(position)" class="d-block text-warning">Lot groups need reconciliation; check broker</small>
                         <span :class="[
                             'badge ms-2',
                             Number(position.netqty) > 0 ? 'bg-success' : Number(position.netqty) < 0 ? 'bg-danger' : 'bg-secondary'
@@ -169,7 +173,7 @@
                 <div class="d-flex flex-wrap justify-content-between small text-muted mb-2 gap-2">
                     <span>B.Avg: {{ formatPrice(position.totbuyavgprc) }}</span>
                     <span>S.Avg: {{ formatPrice(position.totsellavgprc) }}</span>
-                    <span :class="position.rpnl > 0 ? 'text-success' : position.rpnl < 0 ? 'text-danger' : null">
+                    <span :class="Number(position.rpnl) > 0 ? 'text-success' : Number(position.rpnl) < 0 ? 'text-danger' : null">
                         Realized: {{ formatPrice(position.rpnl) }}
                     </span>
                 </div>
@@ -188,8 +192,8 @@
                             <span>Side: {{ lot.side }}</span>
                             <span>B.Avg: {{ formatPrice(lot.entryAveragePrice) }}</span>
                             <span>S.Avg: {{ formatPrice(lot.exitAveragePrice) }}</span>
-                            <span>R.P&amp;L: {{ formatPrice(lot.realizedPnl) }}</span>
-                            <span>U.P&amp;L: {{ formatPrice(lot.unrealizedPnl) }}</span>
+                            <span :title="lot.realizedPnl == null ? 'Lot realized P&L is unavailable' : undefined">R.P&amp;L: {{ formatPrice(lot.realizedPnl) }}</span>
+                            <span :title="lot.unrealizedPnl == null ? 'Lot price information is unavailable' : undefined">U.P&amp;L: {{ formatPrice(lot.unrealizedPnl) }}</span>
                         </div>
                         <div class="d-flex gap-2 mt-2">
                             <span>SL: <BrokerStopLevel v-if="managed" :symbol="position.tsym" :lot-id="lot.lotId"
@@ -302,9 +306,7 @@ const sortedPositions = computed(() => {
             ...position,
             netqty: position.netqty ?? position.netQty,
             totbuyavgprc: remainingQty ? (buyValue / remainingQty).toFixed(2) : position.totbuyavgprc,
-            totsellavgprc: sellQty ? (sellValue / sellQty).toFixed(2) : position.totsellavgprc,
-            rpnl: lots.reduce((sum, lot) => sum + Number(lot.realizedPnl || 0), 0),
-            calculatedUrmtom: lots.reduce((sum, lot) => sum + Number(lot.unrealizedPnl || 0), 0)
+            totsellavgprc: sellQty ? (sellValue / sellQty).toFixed(2) : position.totsellavgprc
         }
     }).sort((a, b) => {
         // First, sort by open/closed status
@@ -349,6 +351,9 @@ const setLotsToExit = (position, event) => {
 }
 
 const lotPositionsFor = (position) => groupedLotPositionsBySymbol.value[position.tsym] || []
+const lotsMismatch = (position) => managed.value && Number(position.netqty) !== 0 &&
+    lotPositionsFor(position).reduce((sum, lot) => sum + Number(lot.remainingQuantity || 0), 0) !==
+        Math.abs(Number(position.netqty))
 const lotNumber = (lot, position) => {
     const lots = lotPositionsFor(position)
     return Math.max(1, lots.findIndex((item) => item.groupId === lot.groupId) + 1)

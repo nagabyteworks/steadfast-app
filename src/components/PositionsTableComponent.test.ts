@@ -3,7 +3,7 @@ import { mount } from '@vue/test-utils'
 import PositionsTableComponent from './PositionsTableComponent.vue'
 import { brokerLots } from '@/composables/useLotPositions'
 import {
-  flatTradePositionBook, riskSyncAvailable, selectedBroker
+  currentTime, flatTradePositionBook, positionLTPs, riskSyncAvailable, selectedBroker
 } from '@/stores/globalStore'
 import { brokerStops, protectionBusy } from '@/stores/brokerProtection'
 
@@ -38,6 +38,7 @@ afterEach(() => {
   brokerLots.value = []
   brokerStops.value = []
   flatTradePositionBook.value = []
+  positionLTPs.value = {}
   selectedBroker.value = null
   riskSyncAvailable.value = false
   protectionBusy.value = new Set()
@@ -114,4 +115,67 @@ it('counts and exits entry-order groups rather than contract lots', async () => 
   const [emittedPosition, requestedGroups] = wrapper.emitted('exit-position')?.[0] ?? []
   expect(emittedPosition).toMatchObject({ tsym: position.tsym })
   expect(requestedGroups).toBeUndefined()
+})
+
+it('keeps broker position P&L independent of expired or incomplete lot groups', () => {
+  setupGroupedPosition()
+  const brokerPosition = { ...position, netqty: '75', netavgprc: '100', rpnl: '600' }
+  flatTradePositionBook.value = [brokerPosition]
+  positionLTPs.value = { NIFTYCE: 110 }
+  currentTime.value = Date.now()
+  brokerLots.value = [
+    { ...lots[0], remainingQuantity: 0, realizedPnl: 300, exitTimestamp: currentTime.value - 61_000 },
+    { ...lots[1], realizedPnl: 0, entryAveragePrice: 90 }
+  ]
+  const wrapper = mount(PositionsTableComponent, {
+    props: { selectedBroker: { brokerName: 'Flattrade' }, positions: [brokerPosition] }
+  })
+
+  const cells = wrapper.find('tbody tr').findAll('td')
+  expect(cells[10].text()).toBe('600.00')
+  expect(cells[11].text()).toBe('750.00')
+  expect(wrapper.text()).toContain('Realized: 600.00')
+})
+
+it('marks lot realized P&L unavailable when an exit price is missing', () => {
+  setupGroupedPosition()
+  brokerLots.value = [{ ...lots[0], remainingQuantity: 50, exitAveragePrice: null }]
+  const wrapper = mountTable()
+
+  const realized = wrapper.find('.lot-position-row').findAll('td')[10]
+  expect(realized.text()).toBe('-')
+  expect(realized.attributes('title')).toBe('Lot realized P&L is unavailable')
+  expect(wrapper.text()).toContain('R.P&L: -')
+})
+
+it('shows separately recorded entry groups and warns when quantities do not reconcile', async () => {
+  setupGroupedPosition()
+  const brokerPosition = { ...position, netqty: '60', ls: '20' }
+  flatTradePositionBook.value = [brokerPosition]
+  brokerLots.value = [{
+    ...lots[0], quantity: 20, remainingQuantity: 20, entryOrderId: 'ENTRY-1'
+  }]
+  const wrapper = mount(PositionsTableComponent, {
+    props: { selectedBroker: { brokerName: 'Flattrade' }, positions: [brokerPosition] }
+  })
+  expect(wrapper.text()).toContain('Lot groups need reconciliation; check broker')
+
+  brokerLots.value = ['ENTRY-1', 'ENTRY-2', 'ENTRY-3'].map((entryOrderId, index) => ({
+    ...lots[0], lotId: `L${index + 1}`, quantity: 20, remainingQuantity: 20, entryOrderId,
+    ...(index > 0 ? { stopLoss: null, target: null, protectionEnabled: false } : {})
+  }))
+  await wrapper.vm.$nextTick()
+  expect(wrapper.findAll('.lot-position-row')).toHaveLength(3)
+  expect(wrapper.text()).toContain('Group 3 · 1 lot(s)')
+  expect(wrapper.text()).not.toContain('Lot groups need reconciliation; check broker')
+  expect(wrapper.text()).toContain('Check broker')
+})
+
+it('warns instead of inventing managed groups when the server ledger is empty', () => {
+  setupGroupedPosition()
+  brokerLots.value = []
+  const wrapper = mountTable()
+
+  expect(wrapper.findAll('.lot-position-row')).toHaveLength(0)
+  expect(wrapper.text()).toContain('Lot groups need reconciliation; check broker')
 })

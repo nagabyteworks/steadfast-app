@@ -136,6 +136,9 @@ it('calculates unrealized P&L using broker-specific field fallbacks and rejects 
   expect(calculateUnrealizedProfit({
     tsym: 'INVALID', netqty: 'bad', netavgprc: '100', lp: 110
   })).toBe(0)
+  expect(calculateUnrealizedProfit({
+    tsym: 'NO-QUOTE', netqty: '2', netavgprc: '100', urmtom: '-35.50'
+  })).toBe(-35.5)
 })
 
 it('derives Shoonya balances, position values, charges, and net P&L from its own books', async () => {
