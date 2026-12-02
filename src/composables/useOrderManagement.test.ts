@@ -65,6 +65,18 @@ it('uses the selected option price for limit-at-LTP and rejects unavailable pric
   expect(() => prepareOrderPayload('BUY', 'CALL', strike, 'NFO')).toThrow('Current option price is unavailable')
 })
 
+it.each(['Flattrade', 'Shoonya'])('encodes editable SL-LMT prices for %s without applying LTP repricing', brokerName => {
+  selectedBroker.value = { brokerName, clientId: 'test-user' }
+  selectedOrderType.value = 'LMT_LTP'
+  const strike = { tradingSymbol: 'NIFTYCE' }
+  expect(prepareOrderPayload('SELL', 'CALL', strike, 'NFO', { triggerPrice: 90, limitPrice: 89 }))
+    .toMatchObject({ trantype: 'S', prctyp: 'SL-LMT', prc: '89.00', trgprc: '90.00' })
+  expect(prepareOrderPayload('BUY', 'PUT', strike, 'NFO', { triggerPrice: 110, limitPrice: 111 }))
+    .toMatchObject({ trantype: 'B', prctyp: 'SL-LMT', prc: '111.00', trgprc: '110.00' })
+  expect(() => prepareOrderPayload('SELL', 'CALL', strike, 'NFO', { triggerPrice: 90, limitPrice: 91 }))
+    .toThrow('Invalid stop-loss')
+})
+
 it('does not report positions closed when the managed exit gate rejects the request', async () => {
   selectedBroker.value = { brokerName: 'Flattrade', clientId: 'test-user' }
   selectedMasterSymbol.value = 'NIFTY'
@@ -80,7 +92,7 @@ it('does not report positions closed when the managed exit gate rejects the requ
   expect(toastMessage.value).toBe('Trading is disabled')
 })
 
-it('closes Flattrade positions with a marketable limit order', async () => {
+it('closes Flattrade positions with a fresh marketable limit order', async () => {
   flatTradePositionBook.value = [{ tsym: 'NIFTYCE', netqty: '75', prd: 'M', ls: '75' }]
   positionLTPs.value = { NIFTYCE: '50' }
   const post = vi.spyOn(axios, 'post').mockResolvedValue({ data: { stat: 'Ok', norenordno: '1' } })
@@ -89,10 +101,11 @@ it('closes Flattrade positions with a marketable limit order', async () => {
 
   expect(post.mock.calls[0][1]).toContain('prctyp=LMT')
   expect(post.mock.calls[0][1]).toContain('prc=49.00')
+  expect(post.mock.calls[0][0]).toMatch(/\/exitOrder$/)
   expect(post.mock.calls[0][2]?.headers).not.toHaveProperty('X-Steadfast-Target-Trail')
 })
 
-it.each(['selected', 'close-all', 'count', 'unprotected'])('routes %s through managed exit even without a loaded lot ledger', async action => {
+it.each(['selected', 'close-all', 'count', 'unprotected'])('submits a fresh %s exit without cancelling or modifying pending stops', async action => {
   const position = { tsym: 'NIFTYCE', netqty: '150', prd: 'M', exch: 'NFO', ls: '75' }
   flatTradePositionBook.value = [position]
   positionLTPs.value = { NIFTYCE: 110 }
@@ -101,20 +114,48 @@ it.each(['selected', 'close-all', 'count', 'unprotected'])('routes %s through ma
   else if (action !== 'unprotected') {
     brokerStops.value = [{ symbol: position.tsym, lotId: null, orderId: '23', state: 'armed', trigger: 90, target: 120, step: 5 }]
   }
-  const post = vi.spyOn(axios, 'post').mockImplementation(async url => {
-    if (url.endsWith('/lots/exit')) return { data: { requested: 2, submitted: 1 } }
-    if (url.endsWith('/lots/sync')) return { data: { lots: [] } }
-    throw new Error(`Unexpected POST ${url}`)
-  })
+  const post = vi.spyOn(axios, 'post').mockResolvedValue({ data: { stat: 'Ok', norenordno: 'exit-1' } })
   if (action === 'selected') await closeSelectedPositions()
   else if (action === 'close-all') await closeAllPositions()
   else if (action === 'count') await closePositionLots(position, 2)
   else await closePositionLots(position)
-  expect(post.mock.calls.filter(([url]) => url.endsWith('/lots/exit'))).toEqual([[expect.stringMatching(/\/lots\/exit$/),
-    { symbol: position.tsym, exchange: 'NFO', productType: 'M', ltp: 110, ...(action === 'count' ? { lots: 2 } : { all: true }) }]])
+  const exits = post.mock.calls.filter(([url]) => url.endsWith('/exitOrder'))
+  expect(exits).toHaveLength(1)
+  const payload = exits[0][1]
+  if (typeof payload !== 'string') throw new Error('Expected a form-encoded exit order')
+  expect(new URLSearchParams(payload).get('qty')).toBe('150')
+  expect(new URLSearchParams(payload).get('prctyp')).toBe('LMT')
+  expect(new URLSearchParams(payload).get('trantype')).toBe('S')
+  expect(post.mock.calls.some(([url]) => /\/(lots\/exit|cancelOrder)$/.test(url))).toBe(false)
   expect(post.mock.calls.some(([url]) => url.endsWith('/placeOrder'))).toBe(false)
-  expect(toastMessage.value).toMatch(/1 of 2.*before retrying/)
-  expect(selectedFlattradePositionsSet.value.has(position.tsym)).toBe(true)
+})
+
+it('blocks duplicate position-exit clicks while a submission is in flight and surfaces uncertainty', async () => {
+  const position = { tsym: 'NIFTYCE', netqty: '75', prd: 'M', exch: 'NFO', ls: '75' }
+  positionLTPs.value = { NIFTYCE: 100 }
+  let reject = (cause: Error): void => { throw cause }
+  const post = vi.spyOn(axios, 'post').mockImplementation(() => new Promise((_, fail) => { reject = fail }))
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  const first = closePositionLots(position)
+  expect(await closePositionLots(position)).toBe(false)
+  reject(new Error('Network Error'))
+  expect(await first).toBe(false)
+  expect(post).toHaveBeenCalledTimes(1)
+  expect(toastMessage.value).toMatch(/uncertain.*before retrying/)
+})
+
+it('preserves group-count quantity when a position exit selects one multi-lot group', async () => {
+  const position = { tsym: 'NIFTYCE', netqty: '225', prd: 'M', exch: 'NFO', ls: '75' }
+  flatTradePositionBook.value = [position]
+  positionLTPs.value = { NIFTYCE: 100 }
+  brokerLots.value = [
+    { lotId: 'L1', entryOrderId: 'E1', symbol: 'NIFTYCE', side: 'long', quantity: 75, remainingQuantity: 75 },
+    { lotId: 'L2', entryOrderId: 'E1', symbol: 'NIFTYCE', side: 'long', quantity: 75, remainingQuantity: 75 },
+    { lotId: 'L3', entryOrderId: 'E2', symbol: 'NIFTYCE', side: 'long', quantity: 75, remainingQuantity: 75 }
+  ]
+  const post = vi.spyOn(axios, 'post').mockResolvedValue({ data: { stat: 'Ok', norenordno: 'exit-1' } })
+  expect(await closePositionLots(position, 1)).toBe(true)
+  expect(post.mock.calls[0][1]).toContain('qty=150')
 })
 
 it('treats a broker cancellation rejection as a failure even with HTTP 200', async () => {

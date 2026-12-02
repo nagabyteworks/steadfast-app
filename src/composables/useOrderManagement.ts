@@ -31,7 +31,7 @@ import {
   selectedShoonyaPositionsSet,
   latestCallLTP,
   latestPutLTP,
-  positionLTPs, riskSyncAvailable
+  positionLTPs
 } from '@/stores/globalStore'
 
 // Trade Configuration Composables
@@ -50,12 +50,8 @@ import {
   fetchShoonyaOrdersTradesBook
 } from '@/composables/usePositionManagement'
 
-// Risk Management Composables
-import {
-  syncRiskRules
-} from '@/composables/useRiskManagement'
-import { exitLotCount } from './useLotPositions'
 import { requiresManagedExit, protectionBusy } from '@/stores/brokerProtection'
+import { groupedLotPositionsBySymbol } from './useLotPositions'
 
 const getCurrentLTP = (optionType) => {
   const price = Number(optionType === 'CALL' ? latestCallLTP.value : latestPutLTP.value)
@@ -81,12 +77,13 @@ export const prepareOrderPayload = (
   transactionType,
   drvOptionType,
   selectedStrike,
-  exchangeSegment
+  exchangeSegment,
+  stopOrder?: { triggerPrice: number; limitPrice: number }
 ) => {
   let price = '0'
   let priceType = 'MKT'
 
-  switch (selectedOrderType.value) {
+  if (!stopOrder) switch (selectedOrderType.value) {
     case 'LMT':
       price = limitPrice.value.toString()
       priceType = 'LMT'
@@ -115,6 +112,19 @@ export const prepareOrderPayload = (
     ret: 'DAY',
     ordersource: 'API'
   }
+  if (stopOrder) {
+    if (!Number.isFinite(stopOrder.triggerPrice) || stopOrder.triggerPrice <= 0 ||
+        !Number.isFinite(stopOrder.limitPrice) || stopOrder.limitPrice <= 0 ||
+        (getTransactionType(transactionType) === 'S'
+          ? stopOrder.limitPrice > stopOrder.triggerPrice
+          : stopOrder.limitPrice < stopOrder.triggerPrice)) {
+      throw new Error('Invalid stop-loss limit or trigger price')
+    }
+    Object.assign(commonPayload, {
+      prc: stopOrder.limitPrice.toFixed(2), prctyp: 'SL-LMT',
+      trgprc: stopOrder.triggerPrice.toFixed(2)
+    })
+  }
 
   switch (selectedBroker.value?.brokerName) {
     case 'Flattrade':
@@ -131,10 +141,13 @@ export const prepareOrderPayload = (
       throw new Error('Unsupported broker')
   }
 }
-export const placeOrder = async (transactionType, drvOptionType) => {
+export const placeOrder = async (transactionType, drvOptionType, stopOrder?: { triggerPrice: number; limitPrice: number }) => {
   let acknowledgedLots = 0
   let requestInFlight = false
   try {
+    if (stopOrder && usesServerManagedAccount) {
+      throw new Error('Use the managed group protection dialog for stop-loss orders')
+    }
     let selectedStrike =
       drvOptionType === 'CALL' ? selectedCallStrike.value : selectedPutStrike.value
 
@@ -205,12 +218,13 @@ export const placeOrder = async (transactionType, drvOptionType) => {
         transactionType,
         drvOptionType,
         selectedStrike,
-        exchangeSegment
+        exchangeSegment,
+        stopOrder
       )
       orderData.qty = quantityToPlace.toString()
 
       // Handle dynamic price updates for LMT_LTP
-      if (['LMT_LTP'].includes(selectedOrderType.value)) {
+      if (!stopOrder && ['LMT_LTP'].includes(selectedOrderType.value)) {
         const currentLTP = getCurrentLTP(drvOptionType)
         orderData.prc = currentLTP.toString()
       }
@@ -256,7 +270,7 @@ export const placeOrder = async (transactionType, drvOptionType) => {
       acknowledgedLots += lotsToPlace
 
       // Add a small delay between orders for LMT_LTP to get updated LTP
-      if (['LMT_LTP'].includes(selectedOrderType.value)) {
+      if (!stopOrder && ['LMT_LTP'].includes(selectedOrderType.value)) {
         await new Promise((resolve) => setTimeout(resolve, 500))
       }
     }
@@ -280,7 +294,7 @@ export const placeOrder = async (transactionType, drvOptionType) => {
       toastMessage.value = 'Order submitted; position data is stale, and status is recovering automatically.'
       showToast.value = true
       await updateFundLimits()
-      return
+      return true
     }
     const exitTicket = reducing && fullOrderQuantity <= Math.abs(open)
     const protectionArmed = brokerProtection || exitTicket
@@ -292,6 +306,7 @@ export const placeOrder = async (transactionType, drvOptionType) => {
 
     // Update fund limits
     await updateFundLimits()
+    return true
   } catch (error) {
     logRequestError('Error placing order', error)
     if (acknowledgedLots > 0) {
@@ -304,9 +319,12 @@ export const placeOrder = async (transactionType, drvOptionType) => {
       toastMessage.value = error.message || 'Failed to place order.'
     }
     showToast.value = true
+    return false
   }
 }
 export const placeOrderForPosition = async (transactionType, optionType, position) => {
+  let requestInFlight = false
+  let placedQuantity = 0
   try {
     const quantity = Math.abs(Number(position.netQty || position.netqty))
     const instrument = quantities.value[selectedMasterSymbol.value]
@@ -323,7 +341,6 @@ export const placeOrderForPosition = async (transactionType, optionType, positio
     }
 
     let remainingQuantity = quantity
-    let placedQuantity = 0
 
     while (remainingQuantity > 0) {
       const quantityToPlace = Math.min(remainingQuantity, freezeLimit)
@@ -352,10 +369,11 @@ export const placeOrderForPosition = async (transactionType, optionType, positio
       }
 
       let response
+      requestInFlight = true
       if (selectedBroker.value?.brokerName === 'Flattrade') {
         const FLATTRADE_API_TOKEN = usesServerManagedAccount ? null : localStorage.getItem('FLATTRADE_API_TOKEN')
         const payload = qs.stringify(orderData)
-        response = await axios.post(`${BASE_URL}/flattrade/placeOrder`, payload, {
+        response = await axios.post(`${BASE_URL}/flattrade/${usesServerManagedAccount ? 'exitOrder' : 'placeOrder'}`, payload, {
           headers: {
             ...(!usesServerManagedAccount && { Authorization: `Bearer ${FLATTRADE_API_TOKEN}` }),
             'Content-Type': 'application/x-www-form-urlencoded'
@@ -373,8 +391,12 @@ export const placeOrderForPosition = async (transactionType, optionType, positio
       }
 
       if (response?.data?.stat !== 'Ok' || !response.data.norenordno) {
-        throw new Error('Broker did not acknowledge the close order')
+        requestInFlight = false
+        throw new Error(response?.data?.stat === 'Not_Ok' && typeof response.data.emsg === 'string'
+          ? `Broker rejected the exit: ${response.data.emsg}`
+          : 'Exit status is uncertain. Check broker status before retrying.')
       }
+      requestInFlight = false
       console.log(`Placed order for ${quantityToPlace} quantity`)
 
       remainingQuantity -= quantityToPlace
@@ -396,7 +418,11 @@ export const placeOrderForPosition = async (transactionType, optionType, positio
     return true
   } catch (error) {
     logRequestError('Failed to place order for position', error)
-    toastMessage.value = 'Failed to place order for SL/Target'
+    toastMessage.value = placedQuantity > 0
+      ? 'Some exit quantity was submitted. Check broker status before retrying.'
+      : typeof error.response?.data?.message === 'string' ? error.response.data.message
+      : requestInFlight ? 'Exit status is uncertain. Check broker status before retrying.'
+      : error.message || 'Failed to submit the exit order.'
     showToast.value = true
     return false
   }
@@ -412,15 +438,24 @@ export const closePositionLots = async (position, lots?: number) => {
   }
   protectionBusy.value.add(symbol)
   try {
-    if (usesServerManagedAccount && selectedBroker.value?.brokerName === 'Flattrade') {
-      if (!riskSyncAvailable.value) await syncRiskRules()
-      return await exitLotCount(position, lots)
-    }
     const lotSize = Number(position.ls)
-    const quantity = lots != null && lotSize > 0 ? Math.min(Math.abs(netqty), lots * lotSize) : Math.abs(netqty)
+    const groups = (groupedLotPositionsBySymbol.value[symbol] ?? []).filter(group => group.remainingQuantity > 0)
+    if (lots != null && (!Number.isSafeInteger(lots) || lots <= 0 ||
+        (groups.length && lots > groups.length))) {
+      throw new Error('Select a valid number of open lot groups to exit')
+    }
+    const requestedQuantity = lots != null && groups.length
+      ? groups.slice(0, lots).reduce((total, group) => total + Number(group.remainingQuantity), 0)
+      : lots != null && lotSize > 0 ? lots * lotSize : Math.abs(netqty)
+    const quantity = Math.min(Math.abs(netqty), requestedQuantity)
     const qty = String(Math.sign(netqty) * quantity)
     return await placeOrderForPosition(netqty > 0 ? 'S' : 'B', symbol.includes('C') ? 'CALL' : 'PUT',
       { ...position, netqty: qty, netQty: qty })
+  } catch (error) {
+    logRequestError('Unable to close position', error)
+    toastMessage.value = error.message || 'Unable to close position.'
+    showToast.value = true
+    return false
   } finally {
     protectionBusy.value.delete(symbol)
   }

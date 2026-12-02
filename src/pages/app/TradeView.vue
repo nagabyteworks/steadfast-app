@@ -307,6 +307,10 @@
                   <a class="dropdown-item" @click="setOrderDetails('BUY', 'CALL')" data-bs-toggle="modal"
                     data-bs-target="#PlaceLimitOrderWithResetOrderTypeWindow">Place Limit Order</a>
                 </li>
+                <li>
+                  <a class="dropdown-item" @click="stopOrder.open('BUY', 'CALL')" data-bs-toggle="modal"
+                    data-bs-target="#PlaceStopLossOrderWindow">Place Stop Loss Order</a>
+                </li>
               </ul>
             </div>
             <div class="btn-group col-12 col-md-10 col-lg-10">
@@ -327,6 +331,10 @@
                 <li>
                   <a class="dropdown-item" @click="setOrderDetails('SELL', 'CALL')" data-bs-toggle="modal"
                     data-bs-target="#PlaceLimitOrderWithResetOrderTypeWindow">Place Limit Order</a>
+                </li>
+                <li>
+                  <a class="dropdown-item" @click="stopOrder.open('SELL', 'CALL')" data-bs-toggle="modal"
+                    data-bs-target="#PlaceStopLossOrderWindow">Place Stop Loss Order</a>
                 </li>
               </ul>
             </div>
@@ -384,6 +392,10 @@
                   <a class="dropdown-item" @click="setOrderDetails('BUY', 'PUT')" data-bs-toggle="modal"
                     data-bs-target="#PlaceLimitOrderWithResetOrderTypeWindow">Place Limit Order</a>
                 </li>
+                <li>
+                  <a class="dropdown-item" @click="stopOrder.open('BUY', 'PUT')" data-bs-toggle="modal"
+                    data-bs-target="#PlaceStopLossOrderWindow">Place Stop Loss Order</a>
+                </li>
               </ul>
             </div>
             <div class="btn-group col-12 col-md-10 col-lg-10">
@@ -404,6 +416,10 @@
                 <li>
                   <a class="dropdown-item" @click="setOrderDetails('SELL', 'PUT')" data-bs-toggle="modal"
                     data-bs-target="#PlaceLimitOrderWithResetOrderTypeWindow">Place Limit Order</a>
+                </li>
+                <li>
+                  <a class="dropdown-item" @click="stopOrder.open('SELL', 'PUT')" data-bs-toggle="modal"
+                    data-bs-target="#PlaceStopLossOrderWindow">Place Stop Loss Order</a>
                 </li>
               </ul>
             </div>
@@ -492,6 +508,8 @@
                 SL-LMT and server target trailing are mandatory. Each entry order is shown as a lot group; SL-LMT
                 protects the full group and the virtual target is monitored on the server. Check confirmed order IDs;
                 displayed levels do not confirm broker protection, and triggered limits may remain unfilled.
+                Close All and the position Exit button submit fresh market-like exits without cancelling pending orders.
+                Cancel remaining orders manually: they can fill after the exit and reopen or reverse your position.
                 Monitoring or exits can fail if the monitor, market-data feed, network or broker is unavailable.
                 Broker order status is synchronized automatically; ACTION REQUIRED appears if recovery cannot safely confirm the state.
               </p>
@@ -592,12 +610,63 @@
     </div>
   </div>
 
+  <div class="modal fade" id="PlaceStopLossOrderWindow" tabindex="-1"
+    aria-labelledby="PlaceStopLossOrderWindowLabel" aria-hidden="true"
+    data-bs-backdrop="static" data-bs-keyboard="false">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content">
+        <div class="modal-header">
+          <h1 class="modal-title fs-6" id="PlaceStopLossOrderWindowLabel">
+            {{ stopOrder.entrySide === 'BUY' ? 'SELL' : 'BUY' }} SL {{ stopOrder.optionType }}:
+            {{ selectedMasterSymbol }} {{ stopOrder.strike?.strikePrice }} {{ stopOrder.strike?.expiryDate }}
+          </h1>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"
+            :disabled="stopOrder.busy"></button>
+        </div>
+        <form @submit.prevent="submitStopLossOrder">
+          <div class="modal-body">
+            <p class="small text-secondary">Protective opposite-side SL-LMT. Prices are filled once from LTP and SL points;
+              manual edits are preserved. Existing group protection is updated, not duplicated.</p>
+            <div v-if="stopOrder.groups.length > 1" class="mb-3">
+              <label for="StopLossGroup" class="form-label mb-0">Entry order group</label>
+              <select id="StopLossGroup" class="form-select" v-model="stopOrder.groupId" :disabled="stopOrder.busy">
+                <option value="">Select a group</option>
+                <option v-for="group in stopOrder.groups" :key="group.groupId" :value="group.groupId">
+                  {{ group.groupId }} ({{ group.quantity }} quantity)
+                </option>
+              </select>
+            </div>
+            <div class="mb-3">
+              <label for="StopLossLimitPrice" class="form-label mb-0">SL Limit Price</label>
+              <input type="number" id="StopLossLimitPrice" class="form-control" v-model="stopOrder.limitPrice"
+                min="0.05" step="0.05" :disabled="stopOrder.busy" />
+            </div>
+            <div>
+              <label for="StopLossTriggerPrice" class="form-label mb-0">SL Trigger Price</label>
+              <input type="number" id="StopLossTriggerPrice" class="form-control" v-model="stopOrder.triggerPrice"
+                min="0.05" step="0.05" :disabled="stopOrder.busy" />
+            </div>
+            <div v-if="stopOrder.error || stopOrder.priceError" class="text-danger small mt-2" role="alert">
+              {{ stopOrder.error || stopOrder.priceError }}
+            </div>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-sm fs-6 btn-secondary" data-bs-dismiss="modal"
+              :disabled="stopOrder.busy">Cancel</button>
+            <button type="submit" class="btn btn-sm fs-6 btn-primary" :disabled="!stopOrder.valid">
+              {{ stopOrder.busy ? 'Submitting…' : 'Place Order' }}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
 </template>
 
 <script setup lang="ts">
 import { Modal } from 'bootstrap';
 import { usesServerManagedAccount } from '@/config/profile';
-import { computed, ref, onMounted, onBeforeUnmount, watch } from 'vue';
+import { computed, reactive, ref, onMounted, onBeforeUnmount, watch } from 'vue';
 import AppNavigationComponent from '@/components/AppNavigationComponent.vue';
 import BrokerComponent from '@/components/BrokerComponent.vue';
 import { checkAllTokens } from '@/composables/useBrokerTokenValidator';
@@ -663,6 +732,7 @@ import { closeAllPositions, cancelPendingOrders, closeSelectedPositions, closePo
 import { syncLotLedger, saveLotProtection, exitSingleLot } from '@/composables/useLotPositions'
 import { createPairOrderFlow } from '@/composables/usePairOrderFlow'
 import { isAutoRefreshWindow } from '@/composables/useRefreshWindow'
+import { useStopLossOrder } from '@/composables/useStopLossOrder'
 
 // Risk Management Composables
 import { getPositionRiskStatus, syncRiskRules } from '@/composables/useRiskManagement'
@@ -732,11 +802,19 @@ import {
 const isServerManaged = usesServerManagedAccount;
 const staleDismissed = ref(false);
 const bothOrdersBusy = ref(false);
+const stopOrder = reactive(useStopLossOrder())
+const submitStopLossOrder = async () => {
+  if (await stopOrder.submit()) {
+    const element = document.getElementById('PlaceStopLossOrderWindow')
+    if (element) Modal.getOrCreateInstance(element).hide()
+  }
+}
 const lotsText = '1 to 10 contract lots';
 const serverManagedNotice = computed(() =>
   `Server-managed orders place live NSE/BSE index derivatives trades (${lotsText} each). `
   + 'SL-LMT defaults On per symbol, creating one broker stop per verified lot independently of target trailing. '
   + 'Each entry order receives a mandatory aggregate SL-LMT and server-side virtual target trailing. '
+  + 'Close All and position Exit send fresh market-like orders; cancel pending orders manually to prevent reopening or reversal. '
   + 'Verify each broker order and remember a triggered limit may remain unfilled. No daily loss limit is configured. '
   + 'Broker order status is synchronized automatically.')
 const streamNotice = computed(() =>
