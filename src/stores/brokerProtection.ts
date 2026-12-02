@@ -5,6 +5,7 @@ export interface BrokerStop {
   symbol: string
   lotId: string | null
   groupId?: string | null
+  kind?: 'emergency_exit'
   trigger: number | null
   target: number | null
   step: number | null

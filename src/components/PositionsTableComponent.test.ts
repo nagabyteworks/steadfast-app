@@ -82,6 +82,18 @@ it('shows saved SL and target levels read-only while broker confirmation is unre
   expect(groupRow.find('[title="Broker order missing or ambiguous"]').exists()).toBe(true)
 })
 
+it('shows an emergency exit as pending rather than protected and prevents another exit', () => {
+  setupGroupedPosition()
+  brokerStops.value = [{ ...stop, kind: 'emergency_exit', state: 'exiting', message: 'Emergency limit exit awaiting broker confirmation' }]
+  const wrapper = mountTable()
+  const groupRow = wrapper.find('.lot-position-row')
+
+  expect(groupRow.text()).toContain('Exit pending')
+  expect(groupRow.text()).toContain('Exiting')
+  expect(groupRow.text()).not.toContain('Exit Lot')
+  expect(groupRow.find('[aria-label="Increase trigger by Rs 1"]').exists()).toBe(false)
+})
+
 it('changes the grouped broker trigger in one-rupee increments', async () => {
   setupGroupedPosition()
   const wrapper = mountTable()

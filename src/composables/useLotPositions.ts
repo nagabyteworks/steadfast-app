@@ -13,7 +13,7 @@ import {
 } from '@/stores/globalStore'
 import { fetchLots, syncLots, updateLotProtection, exitLots, exitLot } from '@/api/lots'
 import { syncRiskRules } from '@/composables/useRiskManagement'
-import { ownsLot, protectionBusy } from '@/stores/brokerProtection'
+import { ownsLot, protectionBusy, stopFor, stopForGroup } from '@/stores/brokerProtection'
 
 export const brokerLots = ref([])
 let latestRead = 0
@@ -265,7 +265,11 @@ const notify = (message) => {
 }
 
 const isExitInFlight = (lot) => ['EXIT_PENDING', 'EXIT_PARTIALLY_FILLED', 'EXIT_COMPLETED'].includes(lot.status)
-export const isLotExitable = (lot) => lot.remainingQuantity > 0 && !isExitInFlight(lot)
+export const isLotExitable = (lot) => {
+  const groupId = lot.groupId || lot.entryOrderId || `legacy:${lot.lotId}`
+  const stop = stopForGroup(lot.symbol, groupId) ?? stopFor(lot.symbol, lot.lotId)
+  return lot.remainingQuantity > 0 && !isExitInFlight(lot) && stop?.kind !== 'emergency_exit'
+}
 
 // Lots of a position that can still be exited; positions without lot records count whole contract lots.
 export const exitableLotCount = (position) => {

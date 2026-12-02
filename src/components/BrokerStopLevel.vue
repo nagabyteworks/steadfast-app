@@ -1,5 +1,8 @@
 <template>
-  <div v-if="editable && riskSyncAvailable && !protectionBusy.has(symbol)" class="btn-group btn-group-sm">
+  <span v-if="row?.kind === 'emergency_exit'" :title="statusMessage">
+    {{ row.state === 'uncertain' ? 'Exit unconfirmed' : 'Exit pending' }}
+  </span>
+  <div v-else-if="editable && riskSyncAvailable && !protectionBusy.has(symbol)" class="btn-group btn-group-sm">
     <button class="btn btn-outline-secondary btn-xs" :aria-label="`Decrease ${field} by Rs 1`"
       @click="changeBy(-1)">−</button>
     <EditableRiskValue :value="value" :bg-class="field === 'target' ? 'bg-success text-white' : 'bg-danger text-white'"
