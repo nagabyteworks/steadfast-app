@@ -1,8 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import {
-  currentTime, flatTradePositionBook, positionLTPs, selectedBroker, showToast, toastMessage
+  currentTime, flatTradePositionBook, flatTradeBook, positionLTPs, selectedBroker, showToast, toastMessage
 } from '@/stores/globalStore'
-import { brokerLots, deriveLotPositions, exitableLotCount, groupedLotPositionsBySymbol, saveLotProtection } from './useLotPositions'
+import { brokerLots, deriveLotPositions, exitableLotCount, groupedLotPositionsBySymbol, saveLotProtection, exitSingleLot } from './useLotPositions'
+import { placeOrderForPosition } from './useOrderManagement'
+vi.mock('./useOrderManagement', () => ({ placeOrderForPosition: vi.fn() }))
+vi.mock('./useRiskManagement', () => ({ syncRiskRules: vi.fn() }))
 
 vi.mock('@/api/lots', () => ({
   fetchLots: vi.fn(),
@@ -11,7 +14,7 @@ vi.mock('@/api/lots', () => ({
   exitLots: vi.fn(),
   exitLot: vi.fn()
 }))
-import { updateLotProtection } from '@/api/lots'
+import { updateLotProtection, exitLot } from '@/api/lots'
 
 const position = { tsym: 'NIFTYCE', netqty: '150', exch: 'NFO', prd: 'M', lp: 105, ls: 75 }
 const lot = (lotId: string, overrides = {}) => ({
@@ -23,6 +26,7 @@ const lot = (lotId: string, overrides = {}) => ({
 afterEach(() => {
   brokerLots.value = []
   flatTradePositionBook.value = []
+  flatTradeBook.value = []
   positionLTPs.value = {}
   selectedBroker.value = null
   showToast.value = false
@@ -46,7 +50,7 @@ it('groups contract lots by entry order and exits at group granularity', () => {
 
 it('shows a closed lot for at most one minute', () => {
   selectedBroker.value = { brokerName: 'Flattrade' }
-  flatTradePositionBook.value = [position]
+  flatTradePositionBook.value = [{ ...position, netqty: '0' }]
   const now = Date.now()
   currentTime.value = now
   brokerLots.value = [lot('L1', { remainingQuantity: 0, status: 'CLOSED', exitTimestamp: now - 59_000 })]
@@ -69,13 +73,14 @@ it('does not show an unconfirmed lot-level edit when the server rejects it', asy
   expect(toastMessage.value).toBe('A confirmed SL-LMT is required')
 })
 
-it('calculates unrealized lot P&L after reconciling excess entry quantity', () => {
+it('uses an explicit parent-price fallback instead of inventing exits for incomplete history', () => {
   const fills = [
     { tsym: 'NIFTYCE', exch: 'NFO', prd: 'M', trantype: 'B', norenordno: 'ENTRY-1', flqty: '150', flprc: '100' }
   ]
-  const derived = deriveLotPositions({ ...position, netqty: '75' }, fills, 110, 75)
-  expect(derived.map(item => item.remainingQuantity)).toEqual([75, 0])
-  expect(derived.map(item => item.unrealizedPnl)).toEqual([750, 0])
+  const derived = deriveLotPositions({ ...position, netqty: '75', netavgprc: '100' }, fills, 110, 75)
+  expect(derived.map(item => item.remainingQuantity)).toEqual([75])
+  expect(derived.map(item => item.unrealizedPnl)).toEqual([750])
+  expect(derived[0].legacy).toBe(true)
 })
 
 it('applies the broker price factor and does not invent missing lot exit prices', () => {
@@ -91,7 +96,7 @@ it('applies the broker price factor and does not invent missing lot exit prices'
 
 it('does not show an unrealized amount when the lot has no usable price', () => {
   selectedBroker.value = { brokerName: 'Flattrade' }
-  flatTradePositionBook.value = [{ ...position, lp: null }]
+  flatTradePositionBook.value = [{ ...position, netqty: '75', lp: null }]
   brokerLots.value = [lot('L1')]
 
   expect(groupedLotPositionsBySymbol.value['NIFTYCE'][0].unrealizedPnl).toBeNull()
@@ -107,4 +112,94 @@ it('calculates short lot gains and confirmed realized P&L with the price factor'
   const [group] = groupedLotPositionsBySymbol.value['NIFTYCE']
   expect(group.realizedPnl).toBe(250)
   expect(group.unrealizedPnl).toBe(1000)
+})
+
+const fill = (order: string, side: 'B' | 'S', lots: number, price: number, time: string) => ({
+  tsym: position.tsym, exch: 'NFO', prd: 'M', norenordno: order, flid: order,
+  trantype: side, flqty: String(lots * 75), flprc: String(price), fltm: time
+})
+
+it('closes three lots before a five-lot re-entry and reduces only the new group to two lots', () => {
+  selectedBroker.value = { brokerName: 'Flattrade' }
+  flatTradePositionBook.value = [position]
+  const history = [
+    fill('B1', 'B', 3, 100, '30-09-2026 09:20:00'),
+    fill('S1', 'S', 3, 110, '30-09-2026 09:21:00'),
+    fill('B2', 'B', 5, 120, '09:22:00 30-09-2026'),
+    fill('S2', 'S', 3, 125, '09:23:00 30-09-2026')
+  ]
+  expect(deriveLotPositions({ ...position, netqty: '0' }, history.slice(0, 2)))
+    .toHaveLength(3)
+  flatTradeBook.value = [...history].reverse().concat(history[2])
+  const groups = groupedLotPositionsBySymbol.value[position.tsym]
+  expect(groups).toHaveLength(2)
+  expect(groups[0]).toMatchObject({
+    groupId: 'B1', lotCount: 3, quantity: 225, remainingQuantity: 0,
+    entryAveragePrice: 100, exitAveragePrice: 110, status: 'closed', realizedPnl: 2250
+  })
+  expect(groups[1]).toMatchObject({
+    groupId: 'B2', lotCount: 5, quantity: 375, remainingQuantity: 150,
+    entryAveragePrice: 120, exitAveragePrice: 125, realizedPnl: 1125, serverOwned: false,
+    groupLotIds: []
+  })
+})
+
+it('allocates short covers FIFO and opens only the reversing order remainder', () => {
+  const history = [
+    fill('SHORT', 'S', 3, 120, '30-09-2026 09:20:00'),
+    fill('COVER', 'B', 1, 110, '30-09-2026 09:21:00'),
+    fill('REVERSE', 'B', 4, 100, '30-09-2026 09:22:00')
+  ]
+  const derived = deriveLotPositions(position, history, 110)
+  expect(derived.filter(item => item.side === 'SELL').reduce((sum, item) => sum + item.realizedPnl, 0))
+    .toBeCloseTo(3750)
+  expect(derived.filter(item => item.side === 'BUY').map(item => item.remainingQuantity)).toEqual([75, 75])
+})
+
+it('shows carry-forward lots from the short parent price without fabricating ownership', () => {
+  selectedBroker.value = { brokerName: 'Flattrade' }
+  flatTradePositionBook.value = [{ ...position, netqty: '-150', totsellavgprc: '125', lp: 120 }]
+  const [group] = groupedLotPositionsBySymbol.value[position.tsym]
+  expect(group).toMatchObject({
+    side: 'SELL', remainingQuantity: 150, lotCount: 2, entryAveragePrice: 125,
+    unrealizedPnl: 750, legacy: true, serverOwned: false, groupLotIds: []
+  })
+})
+
+it('attaches only compatible genuine ledger IDs to history-derived groups', () => {
+  selectedBroker.value = { brokerName: 'Flattrade', clientId: 'USER' }
+  flatTradePositionBook.value = [position]
+  flatTradeBook.value = [fill('ENTRY-1', 'B', 2, 100, '30-09-2026 09:20:00')]
+  brokerLots.value = ['L1', 'L2'].map(id => lot(id, { account: 'OTHER', exchange: 'NFO', productType: 'M' }))
+  expect(groupedLotPositionsBySymbol.value[position.tsym][0].serverOwned).toBe(false)
+  brokerLots.value = brokerLots.value.map(item => ({ ...item, account: 'USER' }))
+  expect(groupedLotPositionsBySymbol.value[position.tsym][0]).toMatchObject({
+    serverOwned: true, lotId: 'L1', groupLotIds: ['L1', 'L2']
+  })
+})
+
+it('keeps same-symbol product allocations separate without overwriting a parent group', () => {
+  selectedBroker.value = { brokerName: 'Flattrade' }
+  const short = { ...position, prd: 'I', netqty: '-75' }
+  flatTradePositionBook.value = [position, short]
+  flatTradeBook.value = [
+    fill('MARGIN', 'B', 2, 100, '02-12-2026 09:20:00'),
+    { ...fill('INTRADAY', 'S', 1, 110, '02-12-2026 09:21:00'), prd: 'I' }
+  ]
+  expect(groupedLotPositionsBySymbol.value[position.tsym].map(group =>
+    [group.productType, group.side, group.remainingQuantity])).toEqual([['M', 'BUY', 150], ['I', 'SELL', 75]])
+  expect(exitableLotCount(position)).toBe(1)
+  expect(exitableLotCount(short)).toBe(1)
+})
+
+it('exits an unowned display group with its actual remaining quantity, not a synthetic lot ID', async () => {
+  selectedBroker.value = { brokerName: 'Flattrade' }
+  flatTradePositionBook.value = [{ ...position, netqty: '225' }]
+  await exitSingleLot({
+    lotId: 'synthetic', symbol: position.tsym, exchange: 'NFO', productType: 'M',
+    side: 'BUY', remainingQuantity: 150, serverOwned: false
+  })
+  expect(placeOrderForPosition).toHaveBeenCalledWith('S', null,
+    expect.objectContaining({ netqty: 150, netQty: 150, tsym: position.tsym }))
+  expect(exitLot).not.toHaveBeenCalled()
 })

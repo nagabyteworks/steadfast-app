@@ -1,17 +1,23 @@
 <template>
     <div class="notification-container d-flex align-items-center position-relative flex-grow-1">
         <button type="button" class="notification-icon me-2 btn btn-link p-0 position-relative border-0"
-            :class="{ 'has-notification': showToast }" aria-label="Notices" @click="open = !open">
+            :class="{ 'has-notification': Boolean(brokerMessage) }" aria-label="Notices" @click="open = !open">
             <font-awesome-icon icon="bell" />
-            <span v-if="systemNotices.length" class="badge rounded-pill bg-danger notice-badge">
-                {{ systemNotices.length }}
+            <span v-if="notificationHistory.length" class="badge rounded-pill bg-danger notice-badge">
+                {{ notificationHistory.length }}
             </span>
         </button>
-        <div v-if="open && systemNotices.length" class="notice-panel shadow border rounded p-2">
-            <div v-for="notice in systemNotices" :key="notice" class="small mb-2">{{ notice }}</div>
-        </div>
-        <div class="notification-message text-truncate" :class="{ 'show-message': showToast }">
-            {{ message || 'No new notifications' }}
+        <div v-if="open" class="notice-panel shadow border rounded p-2" aria-label="Notification history">
+            <div class="d-flex justify-content-between align-items-center mb-2">
+                <strong class="small">Notifications</strong>
+                <button type="button" class="btn btn-outline-secondary btn-sm" :disabled="!notificationHistory.length"
+                    @click="clearNotifications">Clear</button>
+            </div>
+            <div v-for="notice in notificationHistory" :key="notice" class="notice-item d-flex gap-2 py-2">
+                <span class="small flex-grow-1 text-break">{{ notice }}</span>
+                <button type="button" class="btn-close flex-shrink-0" :aria-label="'Dismiss ' + notice"
+                    @click="dismissNotification(notice)"></button>
+            </div>
         </div>
     </div>
 </template>
@@ -19,7 +25,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue';
 import { FontAwesomeIcon } from '@/font-awesome';
-import { systemNotices } from '@/stores/globalStore';
+import { brokerMessage, notificationHistory, dismissNotification, clearNotifications } from '@/stores/globalStore';
 
 const open = ref(false);
 
@@ -94,5 +100,7 @@ onBeforeUnmount(() => {
 .notice-panel {
     position: absolute; top: 100%; right: 0; z-index: 1050; width: 22rem; max-width: 90vw;
     background: var(--bs-body-bg, #fff); color: var(--bs-body-color, #000);
+    max-height: 70vh; overflow-y: auto;
 }
+.notice-item + .notice-item { border-top: 1px solid var(--bs-border-color); }
 </style>

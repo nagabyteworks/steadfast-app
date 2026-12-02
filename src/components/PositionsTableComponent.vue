@@ -22,8 +22,8 @@
             </thead>
             <tbody>
                 <template v-if="sortedPositions.length > 0">
-                    <template v-for="position in sortedPositions" :key="position.tsym">
-                    <tr>
+                    <template v-for="position in sortedPositions" :key="`${position.exch}:${position.prd}:${position.tsym}`">
+                    <tr :class="{ 'closed-position': Number(position.netqty ?? position.netQty) === 0 }">
                         <td>
                             <label class="d-inline-flex justify-content-center align-items-center">
                                 <input type="checkbox" :id="'position-' + position.tsym" :value="position.tsym"
@@ -89,11 +89,11 @@
                     </tr>
                     <tr v-for="lot in (expandedSymbols.has(position.tsym) ? lotPositionsFor(position) : [])"
                         :key="lot.groupId"
-                        class="lot-position-row">
+                        class="lot-position-row" :class="{ 'closed-position': lot.remainingQuantity === 0 }">
                         <td></td>
                         <td></td>
                         <td class="ps-4">
-                            {{ lot.legacy ? 'Carried-forward lot' : `Group ${lotNumber(lot, position)} · ${lot.lotCount} lot(s)` }}
+                            {{ lotLabel(lot, position) }}
                             <small v-if="lot.entryOrderId" class="d-block text-secondary">{{ lot.entryOrderId }}</small>
                         </td>
                         <td :class="lot.remainingQuantity > 0 ? 'text-success' : 'text-secondary'">{{ lot.remainingQuantity }}</td>
@@ -104,17 +104,17 @@
                                 @click="$emit('place-stop-order', position, lot.remainingQuantity)">+</button>
                         </td>
                         <td>
-                            <BrokerStopLevel v-if="managed" :symbol="position.tsym" :lot-id="lot.lotId"
+                            <BrokerStopLevel v-if="managed && lot.serverOwned" :symbol="position.tsym" :lot-id="lot.lotId"
                                 :group-id="lot.groupId" :member-lot-ids="lot.groupLotIds" field="trigger" />
-                            <EditableRiskValue v-else-if="lot.remainingQuantity > 0" :value="lot.stopLoss"
+                            <EditableRiskValue v-else-if="!managed && lot.remainingQuantity > 0" :value="lot.stopLoss"
                                 @commit="(price) => $emit('edit-lot-stoploss', lot, price)" />
                             <span v-else>-</span>
                         </td>
                         <td>{{ formatPrice(positionLTPs[position.tsym] ?? position.lp) }}</td>
                         <td>
-                            <BrokerStopLevel v-if="managed" :symbol="position.tsym" :lot-id="lot.lotId"
+                            <BrokerStopLevel v-if="managed && lot.serverOwned" :symbol="position.tsym" :lot-id="lot.lotId"
                                 :group-id="lot.groupId" :member-lot-ids="lot.groupLotIds" field="target" />
-                            <EditableRiskValue v-else-if="lot.remainingQuantity > 0" :value="lot.target" bgClass="bg-success text-white"
+                            <EditableRiskValue v-else-if="!managed && lot.remainingQuantity > 0" :value="lot.target" bgClass="bg-success text-white"
                                 @commit="(price) => $emit('edit-lot-target', lot, price)" />
                             <span v-else>-</span>
                         </td>
@@ -147,7 +147,8 @@
     <!-- Mobile view -->
     <div class="d-md-none mt-3">
         <div v-if="sortedPositions.length > 0" class="list-group">
-            <div v-for="position in sortedPositions" :key="position.tsym" class="list-group-item bg-color">
+            <div v-for="position in sortedPositions" :key="`${position.exch}:${position.prd}:${position.tsym}`" class="list-group-item bg-color"
+                :class="{ 'closed-position': Number(position.netqty ?? position.netQty) === 0 }">
                 <div class="d-flex justify-content-between align-items-center mb-2">
                     <div>
                         <strong>{{ formatTradingSymbol(position.tsym) }}</strong>
@@ -195,9 +196,9 @@
                 <div v-if="expandedSymbols.has(position.tsym)"
                     class="lot-mobile-list mb-2">
                     <div v-for="lot in lotPositionsFor(position)" :key="lot.groupId"
-                        class="lot-mobile-row rounded px-2 py-2 mb-1">
+                        class="lot-mobile-row rounded px-2 py-2 mb-1" :class="{ 'closed-position': lot.remainingQuantity === 0 }">
                         <div class="d-flex justify-content-between">
-                            <strong>{{ lot.legacy ? 'Carried-forward lot' : `Group ${lotNumber(lot, position)} · ${lot.lotCount} lot(s)` }}</strong>
+                            <strong>{{ lotLabel(lot, position) }}</strong>
                             <span :class="lot.remainingQuantity > 0 ? 'text-success' : 'text-secondary'">
                                 Qty {{ lot.remainingQuantity }}
                             </span>
@@ -213,15 +214,17 @@
                             <button v-if="lot.remainingQuantity > 0" type="button" class="btn btn-outline-success btn-xs"
                                 :aria-label="'Place SL-LMT for group ' + lot.groupId"
                                 @click="$emit('place-stop-order', position, lot.remainingQuantity)">SL-LMT +</button>
-                            <span>SL: <BrokerStopLevel v-if="managed" :symbol="position.tsym" :lot-id="lot.lotId"
+                            <span>SL: <BrokerStopLevel v-if="managed && lot.serverOwned" :symbol="position.tsym" :lot-id="lot.lotId"
                                 :group-id="lot.groupId" :member-lot-ids="lot.groupLotIds" field="trigger" />
-                                <EditableRiskValue v-else-if="lot.remainingQuantity > 0" :value="lot.stopLoss"
+                                <EditableRiskValue v-else-if="!managed && lot.remainingQuantity > 0" :value="lot.stopLoss"
                                     @commit="(price) => $emit('edit-lot-stoploss', lot, price)" />
+                                <span v-else>-</span>
                             </span>
-                            <span>Target: <BrokerStopLevel v-if="managed" :symbol="position.tsym" :lot-id="lot.lotId"
+                            <span>Target: <BrokerStopLevel v-if="managed && lot.serverOwned" :symbol="position.tsym" :lot-id="lot.lotId"
                                 :group-id="lot.groupId" :member-lot-ids="lot.groupLotIds" field="target" />
-                                <EditableRiskValue v-else-if="lot.remainingQuantity > 0" :value="lot.target" bgClass="bg-success text-white"
+                                <EditableRiskValue v-else-if="!managed && lot.remainingQuantity > 0" :value="lot.target" bgClass="bg-success text-white"
                                     @commit="(price) => $emit('edit-lot-target', lot, price)" />
+                                <span v-else>-</span>
                             </span>
                             <button v-if="isLotExitable(lot)" class="btn btn-outline-danger btn-xs ms-auto"
                                 @click="$emit('exit-lot', lot)">Exit Lot</button>
@@ -312,25 +315,7 @@ const hasOpenQuantity = (position: BrokerPosition) => {
 
 
 const sortedPositions = computed(() => {
-    return [...positionsWithCalculatedProfit.value].map((position) => {
-        const lots = lotPositionsFor(position)
-        if (!lots.length) return position
-        const remainingQty = lots.reduce((sum, lot) => sum + Number(lot.remainingQuantity || 0), 0)
-        const buyValue = lots.reduce((sum, lot) => sum +
-            Number(lot.entryAveragePrice || 0) * Number(lot.remainingQuantity || 0), 0)
-        const sellLots = lots.filter((lot) => Number(lot.exitAveragePrice) > 0)
-        const sellQty = sellLots.reduce((sum, lot) => sum +
-            (Number(lot.quantity || 0) - Number(lot.remainingQuantity || 0)), 0)
-        const sellValue = sellLots.reduce((sum, lot) => sum +
-            Number(lot.exitAveragePrice || 0) *
-            (Number(lot.quantity || 0) - Number(lot.remainingQuantity || 0)), 0)
-        return {
-            ...position,
-            netqty: position.netqty ?? position.netQty,
-            totbuyavgprc: remainingQty ? (buyValue / remainingQty).toFixed(2) : position.totbuyavgprc,
-            totsellavgprc: sellQty ? (sellValue / sellQty).toFixed(2) : position.totsellavgprc
-        }
-    }).sort((a, b) => {
+    return [...positionsWithCalculatedProfit.value].sort((a, b) => {
         // First, sort by open/closed status
         if (Number(a.netqty) !== 0 && Number(b.netqty) === 0) return -1
         if (Number(a.netqty) === 0 && Number(b.netqty) !== 0) return 1
@@ -372,7 +357,8 @@ const setLotsToExit = (position, event) => {
     event.target.value = String(lotsToExit(position))
 }
 
-const lotPositionsFor = (position) => groupedLotPositionsBySymbol.value[position.tsym] || []
+const lotPositionsFor = (position) => (groupedLotPositionsBySymbol.value[position.tsym] || []).filter(lot =>
+    (!lot.exchange || lot.exchange === position.exch) && (!lot.productType || lot.productType === position.prd))
 const lotsMismatch = (position) => managed.value && Number(position.netqty) !== 0 &&
     lotPositionsFor(position).reduce((sum, lot) => sum + Number(lot.remainingQuantity || 0), 0) !==
         Math.abs(Number(position.netqty))
@@ -380,9 +366,22 @@ const lotNumber = (lot, position) => {
     const lots = lotPositionsFor(position)
     return Math.max(1, lots.findIndex((item) => item.groupId === lot.groupId) + 1)
 }
+const lotLabel = (lot, position) => {
+    const remaining = Number((lot.lotCount * lot.remainingQuantity / lot.quantity).toFixed(2))
+    const count = lot.remainingQuantity === lot.quantity ? lot.lotCount : `${remaining} / ${lot.lotCount}`
+    return `${lot.legacy ? 'Parent / carry-forward' : `Group ${lotNumber(lot, position)}`} · ${count} lot(s)`
+}
 </script>
 
 <style scoped>
+.closed-position {
+    opacity: 0.45;
+}
+
+.closed-position .closed-position {
+    opacity: 1;
+}
+
 .btn-xs {
     padding: 0 0.35rem;
     font-size: 0.7rem;

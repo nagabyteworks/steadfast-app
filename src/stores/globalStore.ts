@@ -23,7 +23,7 @@ export const showToast = ref(false)
 export const toastMessage = ref('')
 export const activeTab = ref('positions')
 export const currentTime = ref(Date.now())
-export const enableHotKeys = ref(localStorage.getItem('EnableHotKeys') !== 'false')
+export const enableHotKeys = useLocalStorage('EnableHotKeys', true)
 
 // Broker Status
 export const tokenStatus = reactive({
@@ -221,25 +221,51 @@ export const accountRefreshHandler = shallowRef<(() => void | Promise<void>) | n
 // Persistent notices shown in the navigation notification dropdown
 export const systemNotices = ref<string[]>([])
 
-export const spotNotificationMessages = ref<string[]>([])
-export const brokerMessage = computed(() =>
-  spotNotificationMessages.value[spotNotificationMessages.value.length - 1] ?? '')
-const spotNotificationTimers = new Map<string, ReturnType<typeof setTimeout>>()
-const showSpotNotification = (message: string) => {
+export const notificationHistory = ref<string[]>([])
+export const notificationQueue = ref<string[]>([])
+export const brokerMessage = computed(() => notificationQueue.value[0] ?? '')
+let notificationTimer: ReturnType<typeof setTimeout> | undefined
+let notificationShownAt = 0
+let queuedNotificationBatch = false
+const scheduleNotification = () => {
+  clearTimeout(notificationTimer)
+  if (!notificationQueue.value.length) {
+    queuedNotificationBatch = false
+    return
+  }
+  const duration = queuedNotificationBatch ? 2000 : 10000
+  notificationTimer = setTimeout(() => {
+    notificationQueue.value = notificationQueue.value.slice(1)
+    notificationShownAt = Date.now()
+    scheduleNotification()
+  }, Math.max(0, duration - (Date.now() - notificationShownAt)))
+}
+export const dismissNotification = (message: string) => {
+  const current = brokerMessage.value === message
+  notificationHistory.value = notificationHistory.value.filter(item => item !== message)
+  notificationQueue.value = notificationQueue.value.filter(item => item !== message)
+  if (current) notificationShownAt = Date.now()
+  scheduleNotification()
+}
+export const clearNotifications = () => {
+  notificationHistory.value = []
+  notificationQueue.value = []
+  scheduleNotification()
+}
+const showNotification = (message: string) => {
   if (!message) return
-  clearTimeout(spotNotificationTimers.get(message))
-  spotNotificationMessages.value = [...spotNotificationMessages.value.filter(item => item !== message), message]
-  spotNotificationTimers.set(message, setTimeout(() => {
-    spotNotificationMessages.value = spotNotificationMessages.value.filter(item => item !== message)
-    spotNotificationTimers.delete(message)
-  }, 10000))
+  notificationHistory.value = [message, ...notificationHistory.value.filter(item => item !== message)]
+  if (!notificationQueue.value.length || brokerMessage.value === message) notificationShownAt = Date.now()
+  if (!notificationQueue.value.includes(message)) notificationQueue.value = [...notificationQueue.value, message]
+  if (notificationQueue.value.length > 1) queuedNotificationBatch = true
+  scheduleNotification()
 }
 watch([toastMessage, showToast], ([message, visible]) => {
   if (!message || !visible) return
-  showSpotNotification(message)
+  showNotification(message)
 }, { flush: 'sync' })
 watch(() => [...systemNotices.value], (notices, previous) => {
   for (const notice of notices) {
-    if (!previous.includes(notice)) showSpotNotification(notice)
+    if (!previous.includes(notice)) showNotification(notice)
   }
 }, { flush: 'sync' })

@@ -118,7 +118,7 @@ export const useStopLossOrder = () => {
       return await submitStopLossOrder({
         strike: strike.value, optionType: optionType.value,
         transactionType: getTransactionType(entrySide.value) === 'B' ? 'SELL' : 'BUY',
-        exchange: context.exchange, product: context.product, quantity: quantity.value,
+        exchange: context.exchange, product: context.product, quantity: quantity.value, lotSize: lotSize.value,
         triggerPrice: Number(triggerPrice.value), limitPrice: Number(limitPrice.value)
       })
     } finally {

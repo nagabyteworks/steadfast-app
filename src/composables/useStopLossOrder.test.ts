@@ -45,7 +45,7 @@ it.each(['BUY', 'SELL'])('fills PUT prices and main lots for %s without requirin
   expect(selectedOrderType.value).toBe('LMT_LTP')
   expect(await dialog.submit()).toBe(true)
   expect(submitStopLossOrder).toHaveBeenCalledWith(expect.objectContaining({
-    quantity: 225, triggerPrice: side === 'BUY' ? 185 : 215,
+    quantity: 225, lotSize: 75, triggerPrice: side === 'BUY' ? 185 : 215,
     transactionType: side === 'BUY' ? 'SELL' : 'BUY', exchange: 'NFO', product: 'M'
   }))
 })
@@ -59,7 +59,7 @@ it('opens a position stop for its actual symbol, product, lot size and remaining
   expect(dialog.triggerPrice.value).toBe(333.5)
   expect(await dialog.submit()).toBe(true)
   expect(submitStopLossOrder).toHaveBeenCalledWith(expect.objectContaining({
-    exchange: 'BFO', product: 'I', quantity: 60, transactionType: 'SELL',
+    exchange: 'BFO', product: 'I', quantity: 60, lotSize: 20, transactionType: 'SELL',
     strike: expect.objectContaining({ tradingSymbol: 'SENSEX26D0383500CE' })
   }))
 })

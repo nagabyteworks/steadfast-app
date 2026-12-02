@@ -21,7 +21,7 @@ import {
   FLATTRADE_API_SECRET,
   SHOONYA_CLIENT_ID,
   SHOONYA_API_KEY,
-  SHOONYA_API_TOKEN
+  SHOONYA_API_TOKEN, brokerStreamHealth, wsConnectionState, lastMarketDataAt, currentTime
 } from '@/stores/globalStore'
 
 export const availableBrokers = computed(() => {
@@ -54,6 +54,17 @@ export const brokerStatus = computed(() => {
     return 'Not Connected'
   }
   return 'Not Connected'
+})
+export const brokerConnectionColor = computed(() => {
+  if (brokerStatus.value !== 'Connected' || ['disconnected', 'error'].includes(wsConnectionState.value)) return 'text-danger'
+  if (selectedBroker.value?.brokerName === 'Flattrade' &&
+      (['disconnected', 'error'].includes(brokerStreamHealth.value.connectionState) ||
+       brokerStreamHealth.value.connectionState === 'connected' && !brokerStreamHealth.value.authenticated)) return 'text-danger'
+  if (wsConnectionState.value !== 'connected' || !lastMarketDataAt.value ||
+      currentTime.value - lastMarketDataAt.value > 30000 ||
+      selectedBroker.value?.brokerName === 'Flattrade' &&
+        (brokerStreamHealth.value.connectionState !== 'connected' || !brokerStreamHealth.value.authenticated)) return 'text-warning'
+  return 'text-success'
 })
 
 export const updateSelectedBroker = async () => {

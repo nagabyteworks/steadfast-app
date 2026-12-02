@@ -8,16 +8,13 @@
                     {{ broker.brokerName }} {{ maskBrokerClientId(broker.clientId) }}
                 </option>
             </select>
-            <span class="badge me-2" :class="{
-                'bg-success': brokerStatus === 'Connected',
-                'bg-danger': brokerStatus === 'Not Connected',
-                'bg-warning text-color': brokerStatus === 'Token Expired'
-            }">{{ brokerStatus }}</span>
+            <font-awesome-icon icon="bolt" :class="brokerConnectionColor" :title="connectionLabel"
+                :aria-label="connectionLabel" />
         </div>
 
         <!-- Funds -->
         <div
-            class="col-7 col-md-5 col-lg-5 d-flex align-items-center justify-content-md-around justify-content-between mt-2 mt-md-0">
+            class="col-12 col-md-8 col-lg-8 d-flex align-items-center justify-content-md-around justify-content-between mt-2 mt-md-0">
             <span class="me-3">
                 <small class="text-muted">Funds</small>
                 <span class="ms-1 fw-bold">₹{{ availableBalance !== null ? availableBalance.toLocaleString('en-IN', {
@@ -30,16 +27,6 @@
             </span>
         </div>
 
-        <!-- Today's Expiry -->
-        <div
-            class="col-5 col-md-3 col-lg-3 d-flex align-items-center justify-content-lg-end justify-content-end mt-2 mt-md-0">
-            <span class="me-2">
-                <small class="text-muted">Expiry</small>
-                <span class="ms-1 fw-bold" :class="todayExpirySymbol ? 'text-danger' : 'text-secondary'">
-                    {{ todayExpirySymbol || '-' }}
-                </span>
-            </span>
-        </div>
     </section>
 </template>
 
@@ -47,6 +34,8 @@
 import { computed } from 'vue';
 import { updateSelectedBrokerOnServer } from '../api/broker';
 import type { BrokerAccount } from '@/types/domain'
+import { FontAwesomeIcon } from '@/font-awesome'
+import { brokerConnectionColor } from '@/composables/useBrokerFunctions'
 
 const props = defineProps<{
     selectedBrokerName?: string;
@@ -54,12 +43,16 @@ const props = defineProps<{
     brokerStatus?: string;
     availableBalance?: number | null;
     usedAmount?: number | string;
-    todayExpirySymbol?: string;
 }>();
 
 const emit = defineEmits<{
     'update:selectedBrokerName': [value: string];
 }>();
+
+const connectionLabel = computed(() => brokerConnectionColor.value === 'text-success'
+    ? 'Broker connected; market data current'
+    : brokerConnectionColor.value === 'text-warning' ? 'Broker connecting or market data stale'
+    : 'Broker disconnected or unauthenticated');
 
 const selectedBroker = computed({
     get: () => props.selectedBrokerName,

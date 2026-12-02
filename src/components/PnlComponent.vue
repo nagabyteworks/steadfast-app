@@ -19,11 +19,14 @@
             </span>
         </div>
         <div class="col-6 col-md-4 col-xl-2 d-flex align-items-center justify-content-center" style="min-height: 40px">
-            <small class="text-muted">Gross P&L</small>
-            <span class="ms-1 fw-bold"
-                :class="totalProfit > 0 ? 'text-success' : totalProfit < 0 ? 'text-danger' : null">
-                ₹{{ formatPrice(totalProfit) }}
+            <small class="text-muted">Total Buy Value</small>
+            <span class="ms-1 fw-bold text-success">
+                ₹{{ formatPrice(totalBuyValue) }}
             </span>
+        </div>
+        <div class="col-6 col-md-4 col-xl-2 d-flex align-items-center justify-content-center" style="min-height: 40px">
+            <small class="text-muted">Total Sell Value</small>
+            <span class="ms-1 fw-bold text-danger">₹{{ formatPrice(totalSellValue) }}</span>
         </div>
         <div class="col-6 col-md-4 col-xl-2 d-flex align-items-center justify-content-center" style="min-height: 40px"
             title="STT, stamp duty and GST (estimated)">
@@ -35,10 +38,6 @@
             <small class="text-muted">Other Fees</small>
             <span class="ms-1 fw-bold">₹{{ formatPrice(otherTradingCharges) }}</span>
         </div>
-        <div class="col-6 col-md-4 col-xl-2 d-flex align-items-center justify-content-center" style="min-height: 40px">
-            <small class="text-muted">Total Charges</small>
-            <span class="ms-1 fw-bold">₹{{ formatPrice(totalTradingCharges) }}</span>
-        </div>
     </section>
 </template>
 
@@ -48,11 +47,11 @@ import { formatPrice } from '@/composables/useFormatters';
 defineProps({
     stickyMTM: Boolean,
     totalCapitalPercentage: Number,
-    totalProfit: Number,
+    totalBuyValue: Number,
+    totalSellValue: Number,
     totalNetQty: Number,
     totalTax: Number,
     otherTradingCharges: Number,
-    totalTradingCharges: Number,
     riskReached: Boolean,
     targetReached: Boolean
 });

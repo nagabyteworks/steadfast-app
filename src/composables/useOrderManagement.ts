@@ -144,7 +144,7 @@ export const prepareOrderPayload = (
 }
 export const submitStopLossOrder = async (details: {
   strike: SymbolStrike; optionType: string; transactionType: string; exchange: string;
-  product: string; quantity: number; triggerPrice: number; limitPrice: number;
+  product: string; quantity: number; lotSize?: number; triggerPrice: number; limitPrice: number;
 }) => {
   let requestInFlight = false
   let acknowledged = false
@@ -159,10 +159,11 @@ export const submitStopLossOrder = async (details: {
     const broker = selectedBroker.value?.brokerName
     if (!['Flattrade', 'Shoonya'].includes(broker)) throw new Error('Unsupported broker')
     const brokerPath = broker === 'Flattrade' ? 'flattrade' : 'shoonya'
+    const payload = broker === 'Flattrade' && details.lotSize ? { ...order, lotSize: String(details.lotSize) } : order
     const credential = localStorage.getItem(broker === 'Flattrade' ? 'FLATTRADE_API_TOKEN' : 'SHOONYA_API_TOKEN')
     requestInFlight = true
     const response = await axios.post(`${BASE_URL}/${brokerPath}/${broker === 'Flattrade' ? 'stopOrder' : 'placeOrder'}`,
-      qs.stringify(order), {
+      qs.stringify(payload), {
         headers: {
           ...(!usesServerManagedAccount && { Authorization: `Bearer ${credential}` }),
           'Content-Type': 'application/x-www-form-urlencoded'
@@ -176,7 +177,7 @@ export const submitStopLossOrder = async (details: {
     }
     requestInFlight = false
     acknowledged = true
-    toastMessage.value = 'Stop order placed/updated. Check confirmed broker status; a triggered limit may remain unfilled.'
+    toastMessage.value = 'Stop order submitted. Check broker status; a triggered limit may remain unfilled.'
     showToast.value = true
     await updateOrdersAndPositions()
     return true
@@ -488,7 +489,9 @@ export const closePositionLots = async (position, lots?: number) => {
   protectionBusy.value.add(symbol)
   try {
     const lotSize = Number(position.ls)
-    const groups = (groupedLotPositionsBySymbol.value[symbol] ?? []).filter(group => group.remainingQuantity > 0)
+    const groups = (groupedLotPositionsBySymbol.value[symbol] ?? []).filter(group =>
+      group.remainingQuantity > 0 && !group.legacy &&
+      (!group.exchange || group.exchange === position.exch) && (!group.productType || group.productType === position.prd))
     if (lots != null && (!Number.isSafeInteger(lots) || lots <= 0 ||
         (groups.length && lots > groups.length))) {
       throw new Error('Select a valid number of open lot groups to exit')

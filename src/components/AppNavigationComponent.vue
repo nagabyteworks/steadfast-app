@@ -35,7 +35,7 @@
                 class="nav-link"
                 :class="{ 'active-route': $route.path === route.path }"
               >
-                <font-awesome-icon :icon="route.icon" :class="['nav-icon', route.iconClass]" />
+                <font-awesome-icon :icon="route.icon" :class="['nav-icon', route.path === '/steadfast' ? brokerConnectionColor : route.iconClass]" />
                 <span class="nav-text">{{ route.name }}</span>
               </RouterLink>
               <a v-else :href="route.path" target="_blank" class="nav-link premium-button">
@@ -66,6 +66,7 @@ import { FontAwesomeIcon } from '@/font-awesome'
 import { useRouter } from 'vue-router'
 import NotificationComponent from './NotificationComponent.vue'
 import AccountRefreshButton from './AccountRefreshButton.vue'
+import { brokerConnectionColor } from '@/composables/useBrokerFunctions'
 
 // Global State
 import { notificationSound, toastMessage, showToast } from '@/stores/globalStore'

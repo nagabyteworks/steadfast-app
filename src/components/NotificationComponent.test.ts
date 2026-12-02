@@ -1,79 +1,125 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import NotificationComponent from './NotificationComponent.vue'
-import { brokerMessage, showToast, toastMessage, spotNotificationMessages, systemNotices } from '@/stores/globalStore'
+import {
+  brokerMessage, showToast, toastMessage, notificationHistory, notificationQueue,
+  systemNotices, clearNotifications, dismissNotification
+} from '@/stores/globalStore'
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  clearNotifications()
+})
 
 afterEach(() => {
   showToast.value = false
   toastMessage.value = ''
   systemNotices.value = []
-  vi.runOnlyPendingTimers()
+  clearNotifications()
+  vi.clearAllTimers()
   vi.useRealTimers()
-  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
 })
 
-it('keeps the order-area message for ten seconds and restarts the lifetime for a new message', () => {
-  vi.useFakeTimers()
+it('shows a lone message for exactly ten seconds and retains it in history', () => {
   toastMessage.value = 'First message'
   showToast.value = true
-  vi.advanceTimersByTime(9000)
+  vi.advanceTimersByTime(9999)
   expect(brokerMessage.value).toBe('First message')
-  toastMessage.value = 'Second message with recovery details'
-  expect(spotNotificationMessages.value).toEqual(['First message', 'Second message with recovery details'])
-  vi.advanceTimersByTime(1000)
-  expect(spotNotificationMessages.value).toEqual(['Second message with recovery details'])
-  vi.advanceTimersByTime(8999)
-  expect(brokerMessage.value).toBe('Second message with recovery details')
+  vi.advanceTimersByTime(1)
+  expect(brokerMessage.value).toBe('')
+  expect(notificationHistory.value).toEqual(['First message'])
+})
+
+it('shows queued notices one at a time for two seconds each, including the last', () => {
+  systemNotices.value = ['First', 'Second', 'Third']
+  expect(notificationHistory.value).toEqual(['Third', 'Second', 'First'])
+  for (const message of ['First', 'Second', 'Third']) {
+    expect(brokerMessage.value).toBe(message)
+    vi.advanceTimersByTime(1999)
+    expect(brokerMessage.value).toBe(message)
+    vi.advanceTimersByTime(1)
+  }
+  expect(brokerMessage.value).toBe('')
+})
+
+it('shortens a lone message when another arrives after it has already shown for two seconds', () => {
+  toastMessage.value = 'First'
+  showToast.value = true
+  vi.advanceTimersByTime(9000)
+  toastMessage.value = 'Second'
+  vi.advanceTimersByTime(0)
+  expect(brokerMessage.value).toBe('Second')
+  vi.advanceTimersByTime(1999)
+  expect(brokerMessage.value).toBe('Second')
   vi.advanceTimersByTime(1)
   expect(brokerMessage.value).toBe('')
 })
 
-it('shows all navigation notices and action messages for ten seconds below spot', () => {
-  vi.useFakeTimers()
-  systemNotices.value = ['Market feed unavailable', 'NIFTY: ACTION REQUIRED']
-  toastMessage.value = 'Broker rejected the order'
-  showToast.value = true
-  expect(spotNotificationMessages.value).toEqual([
-    'Market feed unavailable', 'NIFTY: ACTION REQUIRED', 'Broker rejected the order'
-  ])
-  vi.advanceTimersByTime(9999)
-  expect(spotNotificationMessages.value).toHaveLength(3)
-  vi.advanceTimersByTime(1)
-  expect(spotNotificationMessages.value).toEqual([])
-})
-
-it('does not keep unchanged persistent notices visible indefinitely after polling', () => {
-  vi.useFakeTimers()
-  systemNotices.value = ['Market feed unavailable']
+it('does not repopulate dismissed notices or extend unchanged notices on polling', () => {
+  systemNotices.value = ['Persistent risk notice']
   vi.advanceTimersByTime(9000)
-  systemNotices.value = ['Market feed unavailable']
+  systemNotices.value = ['Persistent risk notice']
   vi.advanceTimersByTime(1000)
-  expect(spotNotificationMessages.value).toEqual([])
-  systemNotices.value = ['Market feed unavailable', 'NIFTY: protection confirmed']
-  expect(spotNotificationMessages.value).toEqual(['NIFTY: protection confirmed'])
+  expect(brokerMessage.value).toBe('')
+  dismissNotification('Persistent risk notice')
+  systemNotices.value = ['Persistent risk notice']
+  expect(notificationHistory.value).toEqual([])
+  systemNotices.value = ['Persistent risk notice', 'New risk notice']
+  expect(notificationQueue.value).toEqual(['New risk notice'])
 })
 
-it('deduplicates identical messages across sources and refreshes their ten-second lifetime', () => {
-  vi.useFakeTimers()
-  toastMessage.value = 'Broker session unavailable'
+it('deduplicates identical source messages and refreshes the current message lifetime', () => {
+  toastMessage.value = 'Broker unavailable'
   showToast.value = true
   vi.advanceTimersByTime(9000)
-  systemNotices.value = ['Broker session unavailable']
-  expect(spotNotificationMessages.value).toEqual(['Broker session unavailable'])
+  systemNotices.value = ['Broker unavailable']
+  expect(notificationQueue.value).toEqual(['Broker unavailable'])
+  expect(notificationHistory.value).toEqual(['Broker unavailable'])
   vi.advanceTimersByTime(9999)
-  expect(spotNotificationMessages.value).toEqual(['Broker session unavailable'])
+  expect(brokerMessage.value).toBe('Broker unavailable')
   vi.advanceTimersByTime(1)
-  expect(spotNotificationMessages.value).toEqual([])
+  expect(brokerMessage.value).toBe('')
 })
 
-it('does not let the navigation timer clear a newer message early', async () => {
-  vi.useFakeTimers()
-  vi.stubGlobal('Audio', class {
-    currentTime = 0
-    pause = vi.fn()
-  })
-  const wrapper = mount(NotificationComponent, { props: { showToast: false, message: '' } })
+const mountNotices = () => {
+  const audio = document.createElement('audio')
+  vi.spyOn(audio, 'pause').mockImplementation(() => {})
+  vi.spyOn(window, 'Audio').mockImplementation(() => audio)
+  return mount(NotificationComponent, { props: { showToast: false, message: '' } })
+}
+
+it('opens retained newest-first history and supports per-message dismissal and Clear', async () => {
+  systemNotices.value = ['First', 'Second']
+  vi.advanceTimersByTime(4000)
+  const wrapper = mountNotices()
+  expect(wrapper.text()).not.toContain('No new notifications')
+  await wrapper.find('[aria-label="Notices"]').trigger('click')
+  expect(wrapper.findAll('.notice-item').map(item => item.text())).toEqual(['Second', 'First'])
+  await wrapper.find('[aria-label="Dismiss Second"]').trigger('click')
+  expect(notificationHistory.value).toEqual(['First'])
+  toastMessage.value = 'Third'
+  showToast.value = true
+  await wrapper.vm.$nextTick()
+  await wrapper.find('.notice-panel > div button').trigger('click')
+  expect(notificationHistory.value).toEqual([])
+  expect(brokerMessage.value).toBe('')
+  await wrapper.vm.$nextTick()
+  expect(wrapper.find('[aria-label="Notices"]').classes()).not.toContain('has-notification')
+  wrapper.unmount()
+})
+
+it('dismisses the current message and immediately advances to the next queued message', () => {
+  systemNotices.value = ['First', 'Second', 'Third']
+  dismissNotification('First')
+  expect(brokerMessage.value).toBe('Second')
+  vi.advanceTimersByTime(2000)
+  expect(brokerMessage.value).toBe('Third')
+})
+
+it('does not let a navigation timer clear a newer action message early', async () => {
+  const wrapper = mountNotices()
   await wrapper.setProps({ showToast: true, message: 'First message' })
   vi.advanceTimersByTime(9000)
   await wrapper.setProps({ message: 'New message' })

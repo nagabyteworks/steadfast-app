@@ -2,11 +2,10 @@
   <AppNavigationComponent />
   <!-- Brokers, Broker Status, Total Funds, Utilized Margin & Today's Date -->
   <BrokerComponent v-model:selectedBrokerName="selectedBrokerName" :availableBrokers="availableBrokers"
-    :brokerStatus="brokerStatus" :availableBalance="availableBalance" :usedAmount="usedAmount"
-    :todayExpirySymbol="todayExpirySymbol" />
+    :brokerStatus="brokerStatus" :availableBalance="availableBalance" :usedAmount="usedAmount" />
 
   <!-- Place Order Form -->
-  <section class="row mt-2">
+  <section class="row my-3">
     <form @submit.prevent>
       <div v-if="selectedBroker?.brokerName === 'Flattrade' && positionsStale && !staleDismissed"
         class="alert alert-danger alert-dismissible">
@@ -79,13 +78,13 @@
             </div>
           </div>
 
+          <div class="protection-inputs">
               <div>
                 <label for="stoplossValue" class="form-label mb-0 small">SL</label>
                 <div class="input-group input-group-sm">
                   <input type="number" class="form-control form-control-sm" id="stoplossValue"
                     aria-label="Predefined Stoploss (points)" v-model="stoplossValue"
                     @wheel.prevent="(e) => handleFormInputMouseScroll(e, { type: 'stoploss' })" />
-                  <span class="input-group-text">pt</span>
                 </div>
               </div>
               <div>
@@ -94,7 +93,6 @@
                   <input type="number" class="form-control form-control-sm" id="targetValue"
                     aria-label="Predefined Target (points)" v-model="targetValue"
                     @wheel.prevent="(e) => handleFormInputMouseScroll(e, { type: 'target' })" />
-                  <span class="input-group-text">pt</span>
                 </div>
               </div>
               <div>
@@ -103,19 +101,8 @@
                   <input type="number" class="form-control form-control-sm" id="targetTrailValue"
                     aria-label="Target trailing points" v-model="targetTrailValue"
                     @wheel.prevent="(e) => handleFormInputMouseScroll(e, { type: 'targetTrail' })" />
-                  <span class="input-group-text">pt</span>
                 </div>
               </div>
-          <!-- 1 Click Keys -->
-          <div class="d-none d-md-block">
-            <label for="enableHotKeys" class="form-label mb-0 small">1 Click Keys</label>
-            <div class="form-check form-switch">
-              <input class="form-check-input" type="checkbox" id="enableHotKeys" v-model="enableHotKeys"
-                />
-              <label class="form-check-label" for="enableHotKeys">
-                {{ enableHotKeys ? 'Enabled' : 'Disabled' }}
-              </label>
-            </div>
           </div>
         </div>
 
@@ -230,10 +217,6 @@
             <!-- LTP Range Bar for Live Underlying Price -->
             <LtpRangeBarComponent v-if="showLTPRangeBar" :ltpRangeWidth="ltpRangeWidth"
               :openMarkerPosition="openMarkerPosition" :lowPrice="masterLowPrice" :highPrice="masterHighPrice" />
-            <div class="small mt-2 broker-message text-break" role="status" aria-live="polite"
-              v-if="spotNotificationMessages.length">
-              <div v-for="message in spotNotificationMessages" :key="message" class="mb-1">{{ message }}</div>
-            </div>
           </div>
 
           <!-- Put Strike Selection -->
@@ -426,10 +409,13 @@
     </form>
   </section>
 
-  <!-- Total Profit & Net PNL -->
-  <PnlComponent :stickyMTM="stickyMTM" :totalCapitalPercentage="totalCapitalPercentage" :totalProfit="totalProfit"
+  <section v-if="brokerMessage" class="row mx-0 my-2 py-2 bg-color rounded broker-message"
+    role="status" aria-live="polite">
+    <div class="col-12 text-break">{{ brokerMessage }}</div>
+  </section>
+  <PnlComponent :stickyMTM="stickyMTM" :totalCapitalPercentage="totalCapitalPercentage"
+    :totalBuyValue="totalBuyValue" :totalSellValue="totalSellValue"
     :totalNetQty="totalNetQty" :totalTax="totalTax" :otherTradingCharges="otherTradingCharges"
-    :totalTradingCharges="totalTradingCharges"
     :riskReached="riskReached" :targetReached="targetReached" />
 
   <!-- Positions & Trades -->
@@ -463,10 +449,14 @@
         <div class="row g-2 align-items-center col-12 col-xl-8 order-1 order-xl-2 my-3 my-xl-0"
           aria-label="Daily trade values">
           <div class="col-12 col-md-4 text-nowrap">
-            <b>Total Buy Value: <span class="text-success">₹ {{ formatPrice(totalBuyValue) }}</span></b>
+            <b>Gross P&amp;L:
+              <span :class="totalProfit > 0 ? 'text-success' : totalProfit < 0 ? 'text-danger' : null">
+                ₹ {{ formatPrice(totalProfit) }}
+              </span>
+            </b>
           </div>
           <div class="col-12 col-md-4 text-nowrap">
-            <b>Total Sell Value: <span class="text-danger">₹ {{ formatPrice(totalSellValue) }}</span></b>
+            <b>Total Charges: <span>₹ {{ formatPrice(totalTradingCharges) }}</span></b>
           </div>
           <div class="col-12 col-md-4 text-nowrap">
             <b>Net P&amp;L:
@@ -503,15 +493,6 @@
                 @place-stop-order="showPositionStopOrder"
                 @edit-lot-stoploss="editLotStoploss" @edit-lot-target="editLotTarget" @exit-lot="exitSingleLot" />
 
-              <p class="text-warning my-2" role="alert">
-                SL-LMT and server target trailing are mandatory. Each entry order is shown as a lot group; SL-LMT
-                protects the full group and the virtual target is monitored on the server. Check confirmed order IDs;
-                displayed levels do not confirm broker protection, and triggered limits may remain unfilled.
-                Close All and the position Exit button submit fresh market-like exits without cancelling pending orders.
-                Cancel remaining orders manually: they can fill after the exit and reopen or reverse your position.
-                Monitoring or exits can fail if the monitor, market-data feed, network or broker is unavailable.
-                Broker order status is synchronized automatically; ACTION REQUIRED appears if recovery cannot safely confirm the state.
-              </p>
             </div>
 
             <!-- Trades Content -->
@@ -624,7 +605,7 @@
         <form @submit.prevent="submitStopLossOrder">
           <div class="modal-body">
             <p class="small text-secondary">Prices are filled once from LTP and SL points; manual edits are preserved.
-              A matching pending stop is updated when possible; otherwise a new SL-LMT is placed.
+              A new SL-LMT is submitted directly, without checking or changing existing stops.
               Manage remaining orders to prevent over-closing or reversing a position.</p>
             <div class="mb-3">
               <label for="StopLossLots" class="form-label mb-0">Lots / Quantity</label>
@@ -712,9 +693,9 @@ import {
   putHighPrice,
   putLowPrice,
   putClosePrice,
-  wsConnectionState, productionAccountError, flattradePositionsStale,
-  flattradePositionsLastUpdatedAt, lastMarketDataAt, brokerStreamHealth,
-  masterPercentChange, spotNotificationMessages, systemNotices, riskRules, reconciliationRequired, riskSyncAvailable,
+  productionAccountError, flattradePositionsStale,
+  flattradePositionsLastUpdatedAt,
+  masterPercentChange, brokerMessage, systemNotices, riskRules, reconciliationRequired, riskSyncAvailable,
   reconciliationStatus,
 } from '@/stores/globalStore'
 
@@ -770,7 +751,6 @@ import {
   // Computed properties
   exchangeOptions,
   masterSymbolOptions,
-  todayExpirySymbol,
   maxLots,
   combinedOrdersAndTrades,
   isValidLimitPrice,
@@ -817,24 +797,7 @@ const submitStopLossOrder = async () => {
     if (element) Modal.getOrCreateInstance(element).hide()
   }
 }
-const lotsText = '1 to 10 contract lots';
-const serverManagedNotice = computed(() =>
-  `Server-managed orders place live NSE/BSE index derivatives trades (${lotsText} each). `
-  + 'SL-LMT defaults On per symbol, creating one broker stop per verified lot independently of target trailing. '
-  + 'Each entry order receives a mandatory aggregate SL-LMT and server-side virtual target trailing. '
-  + 'Close All and position Exit send fresh market-like orders; cancel pending orders manually to prevent reopening or reversal. '
-  + 'Verify each broker order and remember a triggered limit may remain unfilled. No daily loss limit is configured. '
-  + 'Broker order status is synchronized automatically.')
-const streamNotice = computed(() =>
-  selectedBroker.value?.brokerName === 'Flattrade'
-  && (!brokerStreamHealth.value.authenticated || wsConnectionState.value !== 'connected' || marketDataStale.value)
-    ? `Broker stream ${brokerStreamHealth.value.connectionState}; browser connection ${wsConnectionState.value}; `
-      + `market data is ${marketDataStale.value ? 'stale or unavailable' : 'current'}.`
-    : null)
 const formatPercent = (value) => `${value >= 0 ? '+' : ''}${value.toFixed(2)}%`;
-const marketDataStale = computed(
-  () => !lastMarketDataAt.value || currentTime.value - lastMarketDataAt.value > 30_000
-)
 const positionsStale = computed(
   () => flattradePositionsStale.value ||
     !flattradePositionsLastUpdatedAt.value ||
@@ -912,12 +875,8 @@ const riskNotices = computed(() => {
     .map(([tsym]) => `${tsym}: CLOSED`)
   return [...active, ...recentlyClosed]
 })
-watch([serverManagedNotice, streamNotice, riskNotices], () => {
-  systemNotices.value = [
-    isServerManaged ? serverManagedNotice.value : null,
-    streamNotice.value,
-    ...riskNotices.value
-  ].filter(Boolean)
+watch(riskNotices, (notices) => {
+  systemNotices.value = notices
 }, { immediate: true })
 let timer;
 let brokerSelectionReady = false;
@@ -1060,18 +1019,40 @@ onBeforeUnmount(() => {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
   align-items: end;
-  gap: 8px;
+  gap: 16px;
 }
 
 .trade-controls > div {
   min-width: 0;
 }
 
-@media (min-width: 1200px) {
+.trade-controls > div:not(.protection-inputs) :is(input, select) {
+  padding-inline: 16px;
+}
+
+.protection-inputs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0;
+  grid-column: span 2;
+}
+
+.protection-inputs input {
+  border-radius: 0;
+  min-width: 0;
+}
+
+.protection-inputs > div + div input {
+  border-left: 0;
+}
+
+@media (min-width: 992px) {
   .trade-controls {
-    grid-template-columns: minmax(150px, 1.4fr) minmax(155px, 1.4fr)
-      minmax(100px, 0.9fr) minmax(125px, 1fr) minmax(135px, 1.1fr)
-      repeat(3, minmax(80px, 0.65fr)) minmax(115px, 1fr);
+    grid-template-columns: minmax(130px, 1.2fr) minmax(145px, 1.3fr)
+      minmax(100px, 0.9fr) minmax(110px, 1fr) minmax(115px, 1fr) minmax(180px, 1.5fr);
+  }
+  .protection-inputs {
+    grid-column: auto;
   }
 }
 </style>

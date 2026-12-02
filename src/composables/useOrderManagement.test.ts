@@ -81,7 +81,7 @@ it('submits a snapshot stop for the position product and editable lots, independ
   const post = vi.spyOn(axios, 'post').mockResolvedValue({ data: { stat: 'Ok', norenordno: 'stop-1' } })
   const accepted = await submitStopLossOrder({
     strike: { tradingSymbol: 'SENSEXCE' }, optionType: 'CALL', transactionType: 'SELL',
-    exchange: 'BFO', product: 'I', quantity: 60, triggerPrice: 333.5, limitPrice: 332.5
+    exchange: 'BFO', product: 'I', quantity: 60, lotSize: 20, triggerPrice: 333.5, limitPrice: 332.5
   })
   expect(accepted).toBe(true)
   const [url, body, config] = post.mock.calls[0]
@@ -90,7 +90,7 @@ it('submits a snapshot stop for the position product and editable lots, independ
   const payload = new URLSearchParams(body)
   expect(Object.fromEntries(payload)).toMatchObject({
     tsym: 'SENSEXCE', qty: '60', exch: 'BFO', prd: 'I', trantype: 'S',
-    prctyp: 'SL-LMT', prc: '332.50', trgprc: '333.50'
+    prctyp: 'SL-LMT', prc: '332.50', trgprc: '333.50', lotSize: '20'
   })
   expect(config?.headers).not.toHaveProperty('X-Steadfast-Target-Trail')
 })

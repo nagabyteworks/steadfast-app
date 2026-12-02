@@ -3,7 +3,7 @@ import { mount } from '@vue/test-utils'
 import PositionsTableComponent from './PositionsTableComponent.vue'
 import { brokerLots } from '@/composables/useLotPositions'
 import {
-  currentTime, flatTradePositionBook, positionLTPs, riskSyncAvailable, selectedBroker
+  currentTime, flatTradePositionBook, flatTradeBook, positionLTPs, riskSyncAvailable, selectedBroker
 } from '@/stores/globalStore'
 import { brokerStops, protectionBusy } from '@/stores/brokerProtection'
 
@@ -17,7 +17,7 @@ vi.mock('@/config/profile', () => ({ usesServerManagedAccount: true }))
 
 const position = {
   tsym: 'NIFTYCE', netqty: '150', exch: 'NFO', prd: 'M', lp: 105,
-  totbuyavgprc: '100', totsellavgprc: '0', rpnl: 0
+  totbuyavgprc: '100', totsellavgprc: '0', rpnl: 0, ls: 75
 }
 const lots = [
   { lotId: 'L1', symbol: 'NIFTYCE', side: 'long', quantity: 75, remainingQuantity: 75,
@@ -38,6 +38,7 @@ afterEach(() => {
   brokerLots.value = []
   brokerStops.value = []
   flatTradePositionBook.value = []
+  flatTradeBook.value = []
   positionLTPs.value = {}
   selectedBroker.value = null
   riskSyncAvailable.value = false
@@ -97,6 +98,11 @@ it('shows an emergency exit as pending rather than protected and prevents anothe
 
 it('changes the grouped broker trigger in one-rupee increments', async () => {
   setupGroupedPosition()
+  brokerLots.value = brokerLots.value.map(lot => ({ ...lot, exchange: 'NFO', productType: 'M' }))
+  flatTradeBook.value = [{
+    tsym: position.tsym, exch: 'NFO', prd: 'M', norenordno: 'ENTRY-1', flid: 'F1',
+    trantype: 'B', flqty: '150', flprc: '100', fltm: '02-12-2026 09:20:00'
+  }]
   const wrapper = mountTable()
 
   await wrapper.find('button[aria-label="Increase trigger by Rs 1"]').trigger('click')
@@ -140,6 +146,7 @@ it('keeps broker position P&L independent of expired or incomplete lot groups', 
 it('marks lot realized P&L unavailable when an exit price is missing', () => {
   setupGroupedPosition()
   brokerLots.value = [{ ...lots[0], remainingQuantity: 50, exitAveragePrice: null }]
+  flatTradePositionBook.value = [{ ...position, netqty: '50' }]
   const wrapper = mountTable()
 
   const realized = wrapper.find('.lot-position-row').findAll('td')[11]
@@ -148,7 +155,7 @@ it('marks lot realized P&L unavailable when an exit price is missing', () => {
   expect(wrapper.text()).toContain('R.P&L: -')
 })
 
-it('shows separately recorded entry groups and warns when quantities do not reconcile', async () => {
+it('uses parent fallback for stale ledger quantities and then shows reconciled entry groups', async () => {
   setupGroupedPosition()
   const brokerPosition = { ...position, netqty: '60', ls: '20' }
   flatTradePositionBook.value = [brokerPosition]
@@ -158,7 +165,8 @@ it('shows separately recorded entry groups and warns when quantities do not reco
   const wrapper = mount(PositionsTableComponent, {
     props: { selectedBroker: { brokerName: 'Flattrade' }, positions: [brokerPosition] }
   })
-  expect(wrapper.text()).toContain('Lot groups need reconciliation; check broker')
+  expect(wrapper.findAll('.lot-position-row')).toHaveLength(1)
+  expect(wrapper.text()).toContain('Parent / carry-forward · 3 lot(s)')
 
   brokerLots.value = ['ENTRY-1', 'ENTRY-2', 'ENTRY-3'].map((entryOrderId, index) => ({
     ...lots[0], lotId: `L${index + 1}`, quantity: 20, remainingQuantity: 20, entryOrderId,
@@ -171,13 +179,30 @@ it('shows separately recorded entry groups and warns when quantities do not reco
   expect(wrapper.text()).toContain('Check broker')
 })
 
-it('warns instead of inventing managed groups when the server ledger is empty', () => {
+it('shows a carry-forward group without claiming managed ownership when the server ledger is empty', () => {
   setupGroupedPosition()
   brokerLots.value = []
   const wrapper = mountTable()
 
-  expect(wrapper.findAll('.lot-position-row')).toHaveLength(0)
-  expect(wrapper.text()).toContain('Lot groups need reconciliation; check broker')
+  expect(wrapper.findAll('.lot-position-row')).toHaveLength(1)
+  expect(wrapper.text()).toContain('Parent / carry-forward · 2 lot(s)')
+  expect(wrapper.find('.lot-position-row').find('[aria-label="Increase trigger by Rs 1"]').exists()).toBe(false)
+})
+
+it('shows the remaining two of five lots after a chronological partial close', () => {
+  setupGroupedPosition()
+  const trade = (id: string, side: 'B' | 'S', quantity: number, time: string) => ({
+    tsym: position.tsym, exch: 'NFO', prd: 'M', norenordno: id, flid: id,
+    trantype: side, flqty: String(quantity), flprc: '100', fltm: `02-12-2026 ${time}`
+  })
+  flatTradeBook.value = [
+    trade('B1', 'B', 225, '09:20:00'), trade('S1', 'S', 225, '09:21:00'),
+    trade('B2', 'B', 375, '09:22:00'), trade('S2', 'S', 225, '09:23:00')
+  ]
+  const wrapper = mountTable()
+  expect(wrapper.text()).toContain('Group 1 · 0 / 3 lot(s)')
+  expect(wrapper.text()).toContain('Group 2 · 2 / 5 lot(s)')
+  expect(wrapper.find('.lot-position-row').classes()).toContain('closed-position')
 })
 
 it('offers position and group SL-LMT actions without requiring confirmed protection', async () => {
@@ -193,4 +218,6 @@ it('offers position and group SL-LMT actions without requiring confirmed protect
     props: { selectedBroker: { brokerName: 'Flattrade' }, positions: [{ ...position, netqty: '0' }] }
   })
   expect(closed.find('tbody button[aria-label="Place SL-LMT for NIFTYCE"]').exists()).toBe(false)
+  expect(closed.find('tbody tr').classes()).toContain('closed-position')
+  expect(closed.find('.list-group-item').classes()).toContain('closed-position')
 })

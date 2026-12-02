@@ -158,6 +158,13 @@
       <div class="col-12 rounded border p-3 bg-color-2">
         <h6 class="mb-0">App Settings</h6>
         <div class="row">
+          <div class="col-12 col-md-6 col-lg-4 mt-3">
+            <label for="enableHotKeys" class="form-label">1 Click Keys</label>
+            <div class="form-check form-switch">
+              <input class="form-check-input" type="checkbox" id="enableHotKeys" v-model="enableHotKeys" />
+              <label class="form-check-label" for="enableHotKeys">{{ enableHotKeys ? 'Enabled' : 'Disabled' }}</label>
+            </div>
+          </div>
           <!-- Show/Hide LTP Range Bar Toggle -->
           <div class="col-12 col-md-6 col-lg-4 mt-3">
             <!-- Show LTP Range Bar -->
@@ -233,6 +240,7 @@ import {
   showOHLCValues,
   showStrikeDetails,
   stickyMTM,
+  enableHotKeys,
 
   // Trading Settings
   callStrikeOffset,

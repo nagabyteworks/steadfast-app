@@ -14,7 +14,7 @@ import {
 import { fetchLots, syncLots, updateLotProtection, exitLots, exitLot } from '@/api/lots'
 import { syncRiskRules } from '@/composables/useRiskManagement'
 import { ownsLot, protectionBusy, stopFor, stopForGroup } from '@/stores/brokerProtection'
-import { usesServerManagedAccount } from '@/config/profile'
+import { placeOrderForPosition } from './useOrderManagement'
 
 export const brokerLots = ref([])
 let latestRead = 0
@@ -50,139 +50,139 @@ const unrealizedLotPnl = (lot, livePrice, factor) => {
   return (livePrice - entry) * Number(lot.remainingQuantity) * sign * factor
 }
 
+const fillTime = (value) => {
+  const text = String(value ?? '')
+  const dateFirst = text.match(/^(\d{2})-(\d{2})-(\d{4})\s+(\d{2}):(\d{2}):(\d{2})$/)
+  const timeFirst = text.match(/^(\d{2}):(\d{2}):(\d{2})\s+(\d{2})-(\d{2})-(\d{4})$/)
+  const parts = dateFirst?.slice(1) ?? (timeFirst && [
+    timeFirst[4], timeFirst[5], timeFirst[6], timeFirst[1], timeFirst[2], timeFirst[3]
+  ])
+  if (parts) {
+    const [day, month, year, hour, minute, second] = parts.map(Number)
+    return Date.UTC(year, month - 1, day, hour, minute, second) - 330 * 60_000
+  }
+  const parsed = Date.parse(text)
+  return Number.isFinite(parsed) ? parsed : null
+}
+
 export const deriveLotPositions = (position, trades = [], ltp = null, lotSize = null) => {
   if (!position?.tsym) return []
   const netQty = Number(position.netqty ?? position.netQty ?? 0)
-  if (!Number.isSafeInteger(netQty) || netQty === 0) return []
+  if (!Number.isSafeInteger(netQty)) return []
+  const inferredSize = Number(position.ls ?? lotSize)
+  const seenFills = new Set()
+  const fills = trades.map((trade, index) => ({
+    ...trade, index, time: fillTime(trade.fltm),
+    orderId: trade.norenordno || trade.orderId || `history-${index}`,
+    quantity: Number(trade.flqty ?? trade.qty), price: Number(trade.flprc ?? trade.prc)
+  })).filter(fill => {
+    if (fill.tsym !== position.tsym || fill.exch !== position.exch || fill.prd !== position.prd ||
+        !['B', 'S'].includes(fill.trantype) || !Number.isSafeInteger(fill.quantity) ||
+        fill.quantity <= 0 || !Number.isFinite(fill.price) || fill.price <= 0) return false
+    if (!fill.flid) return true
+    const key = `${fill.orderId}:${fill.flid}`
+    if (seenFills.has(key)) return false
+    seenFills.add(key)
+    return true
+  }).sort((a, b) => a.time != null && b.time != null ? a.time - b.time || a.index - b.index : a.index - b.index)
 
-  const relevant = trades.filter((trade) =>
-    trade?.tsym === position.tsym &&
-    trade?.exch === position.exch &&
-    trade?.prd === position.prd
-  )
-  const entrySide = netQty > 0 ? 'B' : 'S'
-  const fills = relevant.filter((trade) => trade.trantype === entrySide)
-  if (!fills.length) return []
-
-  const inferredSize = Number(lotSize)
-  const aggregateByOrder = new Map()
+  const groups = []
   for (const fill of fills) {
-    const key = fill.norenordno || fill.orderId || fill.flid || 'unknown'
-    const current = aggregateByOrder.get(key) || {
-      orderId: key,
-      qty: 0,
-      value: 0,
-      timestamp: null,
+    let remaining = fill.quantity
+    for (const group of groups) {
+      if (!remaining) break
+      if (group.side === fill.trantype || !group.remainingQuantity) continue
+      const closed = Math.min(remaining, group.remainingQuantity)
+      group.remainingQuantity -= closed
+      remaining -= closed
+      group.exitValue += closed * fill.price
+      group.exitOrderIds = [...new Set([...group.exitOrderIds, fill.orderId])]
+      group.exitTimestamp = fill.time
     }
-    const qty = Number(fill.flqty ?? fill.qty)
-    const price = Number(fill.flprc ?? fill.prc)
-    if (!Number.isSafeInteger(qty) || qty <= 0 || !Number.isFinite(price) || price <= 0) continue
-    current.qty += qty
-    current.value += qty * price
-    if (!current.timestamp) current.timestamp = fill.fltm || null
-    aggregateByOrder.set(key, current)
+    if (!remaining) continue
+    let group = groups.find(item => item.orderId === fill.orderId && item.side === fill.trantype)
+    if (!group) {
+      group = { orderId: fill.orderId, side: fill.trantype, quantity: 0, remainingQuantity: 0,
+        entryValue: 0, exitValue: 0, exitOrderIds: [], entryTimestamp: fill.fltm, exitTimestamp: null }
+      groups.push(group)
+    }
+    group.quantity += remaining
+    group.remainingQuantity += remaining
+    group.entryValue += remaining * fill.price
   }
-
   const lots = []
-  for (const [orderId, entry] of aggregateByOrder) {
+  for (const entry of groups) {
     const chunks = Number.isSafeInteger(inferredSize) && inferredSize > 0
-      ? Math.ceil(entry.qty / inferredSize)
+      ? Math.ceil(entry.quantity / inferredSize)
       : 1
-    let remainingEntryQty = entry.qty
+    let remainingEntryQty = entry.quantity
+    let closedQuantity = entry.quantity - entry.remainingQuantity
+    const entryPrice = entry.entryValue / entry.quantity
+    const exitPrice = closedQuantity ? entry.exitValue / closedQuantity : null
     for (let index = 0; index < chunks && remainingEntryQty > 0; index++) {
-      const quantity = chunks === 1
-        ? remainingEntryQty
-        : Math.min(inferredSize, remainingEntryQty)
+      const quantity = chunks === 1 ? remainingEntryQty : Math.min(inferredSize, remainingEntryQty)
       remainingEntryQty -= quantity
-      const lotId = `${position.tsym}:${orderId}:L${index + 1}`
+      const exited = Math.min(quantity, closedQuantity)
+      closedQuantity -= exited
+      const remainingQuantity = quantity - exited
       lots.push({
-        lotId,
+        lotId: `${position.tsym}:${entry.orderId}:L${index + 1}`,
         positionId: `${position.exch}:${position.prd}:${position.tsym}`,
         symbol: position.tsym,
         exchange: position.exch,
         productType: position.prd,
-        side: netQty > 0 ? 'BUY' : 'SELL',
+        side: entry.side === 'B' ? 'BUY' : 'SELL',
         quantity,
-        remainingQuantity: quantity,
-        entryOrderId: orderId,
-        entryAveragePrice: entry.value / entry.qty,
-        exitOrderIds: [],
-        exitAveragePrice: null,
+        remainingQuantity,
+        entryOrderId: entry.orderId,
+        entryAveragePrice: entryPrice,
+        exitOrderIds: entry.exitOrderIds,
+        exitAveragePrice: exited ? exitPrice : null,
         stopLoss: null,
         target: null,
         trailingStopLoss: null,
-        realizedPnl: 0,
+        realizedPnl: exited ? (exitPrice - entryPrice) * exited * (entry.side === 'B' ? 1 : -1) : 0,
         unrealizedPnl: 0,
-        status: 'open',
+        status: remainingQuantity === 0 ? 'closed' : exited ? 'partially_filled' : 'open',
         legacy: false,
-        entryTimestamp: entry.timestamp,
+        historyDerived: true,
+        serverOwned: false,
+        entryTimestamp: entry.entryTimestamp,
+        exitTimestamp: exited ? entry.exitTimestamp : null,
       })
     }
   }
-
-  // Allocate broker sells FIFO to entries, so partial and complete exits reconcile.
-  const exitFills = relevant
-    .filter((trade) => trade.trantype !== entrySide)
-    .sort((a, b) => String(a.fltm || '').localeCompare(String(b.fltm || '')))
-  for (const exitFill of exitFills) {
-    let remainingExitQty = Number(exitFill.flqty ?? exitFill.qty)
-    const exitPrice = Number(exitFill.flprc ?? exitFill.prc)
-    for (const lot of lots) {
-      if (remainingExitQty <= 0) break
-      if (lot.remainingQuantity <= 0) continue
-      const exited = Math.min(lot.remainingQuantity, remainingExitQty)
-      remainingExitQty -= exited
-      lot.remainingQuantity -= exited
-      lot.exitOrderIds = [...lot.exitOrderIds, exitFill.norenordno || exitFill.orderId].filter(Boolean)
-      lot.exitAveragePrice = Number.isFinite(exitPrice)
-        ? (lot.exitAveragePrice == null
-          ? exitPrice
-          : (lot.exitAveragePrice * (lot.quantity - lot.remainingQuantity - exited) +
-            exitPrice * exited) / (lot.quantity - lot.remainingQuantity))
-        : lot.exitAveragePrice
-      const sign = netQty > 0 ? 1 : -1
-      lot.realizedPnl = lot.exitAveragePrice == null
-        ? 0
-        : (lot.exitAveragePrice - lot.entryAveragePrice) * (lot.quantity - lot.remainingQuantity) * sign
-      lot.status = lot.remainingQuantity === 0 ? 'closed' : 'partially_filled'
-    }
-  }
-
-  // If there is no entry history, preserve the position as one explicit legacy allocation.
-  if (!lots.length && relevant.length === 0) return [{
-    lotId: `${position.tsym}:legacy`,
-    positionId: `${position.exch}:${position.prd}:${position.tsym}`,
-    symbol: position.tsym,
-    exchange: position.exch,
-    productType: position.prd,
-    side: netQty > 0 ? 'BUY' : 'SELL',
-    quantity: Math.abs(netQty),
-    remainingQuantity: Math.abs(netQty),
-    entryOrderId: null,
-    entryAveragePrice: Number(position.totbuyavgprc ?? position.netavgprc) || null,
-    exitOrderIds: [],
-    exitAveragePrice: null,
-    stopLoss: null,
-    target: null,
-    trailingStopLoss: null,
-    realizedPnl: Number(position.rpnl) || 0,
-    unrealizedPnl: 0,
-    status: 'open',
-    legacy: true,
-  }]
-
-  if (lots.length > 0) {
-    const openLots = lots.reduce((sum, lot) => sum + lot.remainingQuantity, 0)
-    const targetOpenQty = Math.abs(netQty)
-    if (openLots > targetOpenQty) {
-      let excess = openLots - targetOpenQty
-      for (let index = lots.length - 1; index >= 0 && excess > 0; index--) {
-        const trim = Math.min(lots[index].remainingQuantity, excess)
-        lots[index].remainingQuantity -= trim
-        lots[index].quantity -= trim
-        excess -= trim
-      }
-    }
+  const derivedNet = lots.reduce((sum, lot) =>
+    sum + lot.remainingQuantity * (lot.side === 'BUY' ? 1 : -1), 0)
+  if (!lots.length || derivedNet !== netQty) {
+    if (netQty === 0) return []
+    const entryPrice = [
+      position.netavgprc, netQty > 0 ? position.totbuyavgprc : position.totsellavgprc,
+      netQty > 0 ? position.daybuyavgprc : position.daysellavgprc
+    ].map(Number).find(price => Number.isFinite(price) && price > 0) ?? null
+    lots.splice(0, lots.length, {
+      lotId: `${position.exch}:${position.prd}:${position.tsym}:legacy`,
+      positionId: `${position.exch}:${position.prd}:${position.tsym}`,
+      symbol: position.tsym,
+      exchange: position.exch,
+      productType: position.prd,
+      side: netQty > 0 ? 'BUY' : 'SELL',
+      quantity: Math.abs(netQty),
+      remainingQuantity: Math.abs(netQty),
+      entryOrderId: null,
+      entryAveragePrice: entryPrice,
+      exitOrderIds: [],
+      exitAveragePrice: null,
+      stopLoss: null,
+      target: null,
+      trailingStopLoss: null,
+      realizedPnl: Number(position.rpnl) || 0,
+      unrealizedPnl: 0,
+      status: 'open',
+      legacy: true,
+      serverOwned: false,
+      lotSize: inferredSize > 0 ? inferredSize : null,
+    })
   }
   const livePrice = Number(ltp ?? position.lp)
   const factor = priceFactor(position)
@@ -202,14 +202,45 @@ export const lotPositionsBySymbol = computed(() => {
   const trades = selectedBroker.value?.brokerName === 'Flattrade'
     ? flatTradeBook.value
     : shoonyaTradeBook.value
-  return Object.fromEntries(positions.map((position) => {
+  const allocations = positions.map((position): [string, ReturnType<typeof deriveLotPositions>] => {
     const symbol = position.tsym
-    const persisted = brokerLots.value.filter((lot) => lot.symbol === symbol)
-    if (persisted.length) {
+    const persisted = brokerLots.value.filter((lot) => lot.symbol === symbol &&
+      (!lot.exchange || lot.exchange === position.exch) &&
+      (!lot.productType || lot.productType === position.prd) &&
+      (!lot.account || !selectedBroker.value?.clientId || lot.account === selectedBroker.value.clientId))
+    const master = Object.keys(quantities.value).find((key) => symbol?.startsWith(key))
+    const derived = deriveLotPositions(position, trades,
+      positionLTPs.value[symbol] ?? position.lp, quantities.value[master]?.lotSize)
+    if (derived.some(lot => lot.historyDerived)) {
+      const historyGroups = new Map()
+      for (const lot of derived) {
+        const members = historyGroups.get(lot.entryOrderId) || []
+        members.push(lot)
+        historyGroups.set(lot.entryOrderId, members)
+      }
+      return [symbol, derived.map(lot => {
+        const history = historyGroups.get(lot.entryOrderId)
+        const owned = persisted.filter(item => item.entryOrderId === lot.entryOrderId &&
+          item.exchange === position.exch && item.productType === position.prd &&
+          (item.side === 'long' ? 'BUY' : item.side === 'short' ? 'SELL' : item.side) === lot.side)
+        if (!owned.length || owned.reduce((sum, item) => sum + Number(item.remainingQuantity), 0) !==
+            history.reduce((sum, item) => sum + item.remainingQuantity, 0) ||
+            owned.reduce((sum, item) => sum + Number(item.quantity), 0) !==
+            history.reduce((sum, item) => sum + item.quantity, 0)) return lot
+        const representative = owned.find(item => item.remainingQuantity > 0) || owned[0]
+        return { ...lot, serverOwned: true,
+          ownedLotIds: [representative.lotId, ...owned.filter(item => item !== representative).map(item => item.lotId)],
+          stopLoss: representative.stopLoss, target: representative.target, status: representative.status }
+      })]
+    }
+    const persistedNet = persisted.reduce((sum, lot) => sum +
+      Number(lot.remainingQuantity) * (['long', 'BUY'].includes(lot.side) ? 1 : -1), 0)
+    if (persisted.length && persistedNet === Number(position.netqty ?? position.netQty)) {
       const ltp = Number(positionLTPs.value[symbol] ?? position.lp)
       const factor = priceFactor(position)
       return [symbol, persisted.map((lot) => ({
         ...lot,
+        serverOwned: true,
         side: lot.side === 'long' ? 'BUY' : lot.side === 'short' ? 'SELL' : lot.side,
         realizedPnl: Number(lot.remainingQuantity) < Number(lot.quantity) &&
           (!(Number(lot.exitAveragePrice) > 0) || !(Number(lot.entryAveragePrice) > 0))
@@ -218,19 +249,11 @@ export const lotPositionsBySymbol = computed(() => {
         unrealizedPnl: unrealizedLotPnl(lot, ltp, factor),
       }))]
     }
-    if (usesServerManagedAccount && selectedBroker.value?.brokerName === 'Flattrade') {
-      return [symbol, []]
-    }
-    const master = Object.keys(quantities.value).find((key) =>
-      symbol?.startsWith(key))
-    const lotSize = quantities.value[master]?.lotSize
-    return [symbol, deriveLotPositions(
-      position,
-      trades,
-      positionLTPs.value[symbol] ?? position.lp,
-      lotSize
-    )]
-  }))
+    return [symbol, derived]
+  })
+  const bySymbol: Record<string, ReturnType<typeof deriveLotPositions>> = {}
+  for (const [symbol, lots] of allocations) bySymbol[symbol] = [...(bySymbol[symbol] || []), ...lots]
+  return bySymbol
 })
 
 export const groupedLotPositionsBySymbol = computed(() => {
@@ -238,7 +261,8 @@ export const groupedLotPositionsBySymbol = computed(() => {
   for (const [symbol, lots] of Object.entries(lotPositionsBySymbol.value)) {
     const groups = new Map()
     for (const lot of lots) {
-      if (lot.remainingQuantity <= 0 && (!lot.exitTimestamp || currentTime.value - lot.exitTimestamp > 60_000)) continue
+      if (!lot.historyDerived && lot.remainingQuantity <= 0 &&
+          (!lot.exitTimestamp || currentTime.value - lot.exitTimestamp > 60_000)) continue
       const groupId = lot.entryOrderId || `legacy:${lot.lotId}`
       const members = groups.get(groupId) || []
       members.push(lot)
@@ -256,9 +280,12 @@ export const groupedLotPositionsBySymbol = computed(() => {
         : null
       return {
         ...representative,
+        lotId: representative.ownedLotIds?.[0] ?? representative.lotId,
         groupId,
-        groupLotIds: members.map(lot => lot.lotId),
-        lotCount: members.length,
+        groupLotIds: [...new Set(members.flatMap(lot => lot.ownedLotIds ??
+          (lot.serverOwned ? [lot.lotId] : [])))],
+        lotCount: representative.legacy
+          ? Math.ceil(quantity / (representative.lotSize || quantity)) : members.length,
         quantity,
         remainingQuantity,
         entryAveragePrice: quantity
@@ -297,7 +324,8 @@ export const isLotExitable = (lot) => {
 
 // Lots of a position that can still be exited; positions without lot records count whole contract lots.
 export const exitableLotCount = (position) => {
-  const lots = groupedLotPositionsBySymbol.value[position.tsym] || []
+  const lots = (groupedLotPositionsBySymbol.value[position.tsym] || []).filter(lot =>
+    (!lot.exchange || lot.exchange === position.exch) && (!lot.productType || lot.productType === position.prd))
   if (lots.some(lot => lot.remainingQuantity > 0)) return lots.filter(isLotExitable).length
   const lotSize = Number(position.ls)
   const quantity = Math.abs(Number(position.netqty ?? position.netQty ?? 0))
@@ -359,8 +387,24 @@ export const exitSingleLot = async (lot) => {
   if (!isLotExitable(lot) || protectionBusy.value.has(lot.symbol)) return
   protectionBusy.value.add(lot.symbol)
   try {
+    if (!lot.serverOwned) {
+      const positions = selectedBroker.value?.brokerName === 'Flattrade'
+        ? flatTradePositionBook.value : shoonyaPositionBook.value
+      const position = positions.find(item => item.tsym === lot.symbol && item.exch === lot.exchange &&
+        item.prd === lot.productType)
+      const quantity = Number(position?.netqty ?? position?.netQty)
+      const sign = lot.side === 'BUY' ? 1 : -1
+      if (!position || quantity * sign <= 0 || Math.abs(quantity) < lot.remainingQuantity) {
+        notify('Position changed; refresh before exiting this group.')
+        return
+      }
+      await placeOrderForPosition(sign > 0 ? 'S' : 'B', null, {
+        ...position, netqty: lot.remainingQuantity * sign, netQty: lot.remainingQuantity * sign
+      })
+      return
+    }
     const ltp = Number(positionLTPs.value[lot.symbol])
-    await exitLot(lot.lotId, Number.isFinite(ltp) && ltp > 0 ? ltp : null)
+    await exitLot(lot.groupLotIds?.[0] ?? lot.lotId, Number.isFinite(ltp) && ltp > 0 ? ltp : null)
     notify(`${lot.symbol}: lot-group exit acknowledged; fill not confirmed.`)
   } catch (error) {
     notify(error.response?.data?.message || 'Lot exit status uncertain. Check broker status before retrying.')
