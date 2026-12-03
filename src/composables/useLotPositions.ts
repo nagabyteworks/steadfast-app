@@ -11,7 +11,7 @@ import {
   showToast,
   currentTime
 } from '@/stores/globalStore'
-import { fetchLots, syncLots, updateLotProtection, updateVirtualStop, exitLots, exitLot } from '@/api/lots'
+import { fetchLots, syncLots, updateLotProtection, updateVirtualStop, updateVirtualTarget, exitLots, exitLot } from '@/api/lots'
 import { syncRiskRules } from '@/composables/useRiskManagement'
 import { ownsLot, protectionBusy, stopFor, stopForGroup } from '@/stores/brokerProtection'
 import { placeOrderForPosition } from './useOrderManagement'
@@ -230,7 +230,7 @@ export const lotPositionsBySymbol = computed(() => {
         const representative = owned.find(item => item.remainingQuantity > 0) || owned[0]
         return { ...lot, serverOwned: true,
           ownedLotIds: [representative.lotId, ...owned.filter(item => item !== representative).map(item => item.lotId)],
-          stopLoss: representative.stopLoss, virtualStopLoss: representative.virtualStopLoss,
+          stopLoss: representative.stopLoss, virtualStopLoss: representative.virtualStopLoss, virtualTarget: representative.virtualTarget,
           target: representative.target, status: representative.status }
       })]
     }
@@ -296,6 +296,7 @@ export const groupedLotPositionsBySymbol = computed(() => {
         exitAveragePrice: closedQuantity ? exitValue / closedQuantity : null,
         stopLoss: commonLevel('stopLoss'),
         virtualStopLoss: commonLevel('virtualStopLoss'),
+        virtualTarget: commonLevel('virtualTarget'),
         target: commonLevel('target'),
         realizedPnl: members.some(lot => lot.realizedPnl == null) ? null :
           members.reduce((sum, lot) => sum + Number(lot.realizedPnl), 0),
@@ -318,26 +319,32 @@ const notify = (message) => {
   showToast.value = true
 }
 
-export const saveVirtualStop = async (lot, value: number | null) => {
+const saveVirtualLevel = async (lot, value: number | null, level: 'stop' | 'target') => {
   if (protectionBusy.value.has(lot.symbol)) {
-    notify('Protection is changing; wait before updating the virtual SL.')
+    notify('Protection is changing; wait before updating the virtual level.')
     return
   }
   protectionBusy.value.add(lot.symbol)
   ++latestRead
   try {
-    const response = await updateVirtualStop(lot.groupLotIds?.[0] ?? lot.lotId, value)
-    if (!Array.isArray(response.lots)) throw new Error('Virtual SL acknowledgement is incomplete.')
+    const update = level === 'stop' ? updateVirtualStop : updateVirtualTarget
+    const response = await update(lot.groupLotIds?.[0] ?? lot.lotId, value)
+    if (!Array.isArray(response.lots)) throw new Error('Virtual level acknowledgement is incomplete.')
     ++latestRead
     const updated = new Map(response.lots.map(item => [item.lotId, item]))
     brokerLots.value = brokerLots.value.map(item => updated.get(item.lotId) ?? item)
     await syncRiskRules()
+    if (level === 'target' && value != null) {
+      notify('Virtual target active. Manage pending broker stops manually to prevent a reversal.')
+    }
   } catch (error) {
-    notify(error.response?.data?.message || error.message || 'Unable to update virtual SL.')
+    notify(error.response?.data?.message || error.message || 'Unable to update virtual level.')
   } finally {
     protectionBusy.value.delete(lot.symbol)
   }
 }
+export const saveVirtualStop = (lot, value: number | null) => saveVirtualLevel(lot, value, 'stop')
+export const saveVirtualTarget = (lot, value: number | null) => saveVirtualLevel(lot, value, 'target')
 
 const isExitInFlight = (lot) => ['EXIT_PENDING', 'EXIT_PARTIALLY_FILLED', 'EXIT_COMPLETED'].includes(lot.status)
 export const isLotExitable = (lot) => {

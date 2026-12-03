@@ -112,19 +112,15 @@
                                 @click="$emit('place-stop-order', position, lot.remainingQuantity, lot.groupId)">+</button>
                         </td>
                         <td>
-                            <VirtualStopLevel v-if="managed && lot.serverOwned && lot.remainingQuantity > 0 &&
-                                (lot.virtualStopLoss != null || !anyGroupStop(lot, position) && !pendingGroupStop(lot, position))"
-                                :lot="lot" />
-                            <BrokerStopLevel v-else-if="managed && lot.serverOwned" :symbol="position.tsym" :lot-id="lot.lotId"
-                                :group-id="lot.groupId" :member-lot-ids="lot.groupLotIds" field="trigger" />
+                            <VirtualStopLevel v-if="managed && lot.serverOwned && lot.remainingQuantity > 0"
+                                :lot="lot" :ltp="positionLTPs[position.tsym] ?? position.lp" />
                             <span v-else-if="lot.remainingQuantity > 0">{{ formatPrice(lot.stopLoss) }}</span>
                             <span v-else>-</span>
                         </td>
                         <td>{{ formatPrice(positionLTPs[position.tsym] ?? position.lp) }}</td>
                         <td>
-                            <BrokerStopLevel v-if="managed && lot.serverOwned && lot.remainingQuantity > 0"
-                                :symbol="position.tsym" :lot-id="lot.lotId" :group-id="lot.groupId"
-                                :member-lot-ids="lot.groupLotIds" field="target" />
+                            <VirtualStopLevel v-if="managed && lot.serverOwned && lot.remainingQuantity > 0"
+                                :lot="lot" :ltp="positionLTPs[position.tsym] ?? position.lp" level="target" />
                             <span v-else-if="lot.remainingQuantity > 0">{{ formatPrice(lot.target) }}</span>
                             <span v-else>-</span>
                         </td>
@@ -239,19 +235,14 @@
                                 :aria-label="'Place SL-LMT for group ' + lot.groupId"
                                 @click="$emit('place-stop-order', position, lot.remainingQuantity, lot.groupId)">SL-LMT +</button>
                             <span>SL:
-                                <VirtualStopLevel v-if="managed && lot.serverOwned && lot.remainingQuantity > 0 &&
-                                    (lot.virtualStopLoss != null || !anyGroupStop(lot, position) && !pendingGroupStop(lot, position))"
-                                    :lot="lot" />
-                                <BrokerStopLevel v-else-if="managed && lot.serverOwned && lot.remainingQuantity > 0"
-                                    :symbol="position.tsym" :lot-id="lot.lotId" :group-id="lot.groupId"
-                                    :member-lot-ids="lot.groupLotIds" field="trigger" />
+                                <VirtualStopLevel v-if="managed && lot.serverOwned && lot.remainingQuantity > 0"
+                                    :lot="lot" :ltp="positionLTPs[position.tsym] ?? position.lp" />
                                 <span v-else-if="lot.remainingQuantity > 0">{{ formatPrice(lot.stopLoss) }}</span>
                                 <span v-else>-</span>
                             </span>
                             <span>Target:
-                                <BrokerStopLevel v-if="managed && lot.serverOwned && lot.remainingQuantity > 0"
-                                    :symbol="position.tsym" :lot-id="lot.lotId" :group-id="lot.groupId"
-                                    :member-lot-ids="lot.groupLotIds" field="target" />
+                                <VirtualStopLevel v-if="managed && lot.serverOwned && lot.remainingQuantity > 0"
+                                    :lot="lot" :ltp="positionLTPs[position.tsym] ?? position.lp" level="target" />
                                 <span v-else-if="lot.remainingQuantity > 0">{{ formatPrice(lot.target) }}</span>
                                 <span v-else>-</span>
                             </span>

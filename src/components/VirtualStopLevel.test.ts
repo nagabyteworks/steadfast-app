@@ -2,10 +2,10 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import VirtualStopLevel from './VirtualStopLevel.vue'
-import { showToast, stoplossValue, toastMessage } from '@/stores/globalStore'
+import { stoplossValue, targetValue } from '@/stores/globalStore'
 import { protectionBusy } from '@/stores/brokerProtection'
 
-const mocks = vi.hoisted(() => ({ saveVirtualStop: vi.fn() }))
+const mocks = vi.hoisted(() => ({ saveVirtualStop: vi.fn(), saveVirtualTarget: vi.fn() }))
 vi.mock('@/composables/useLotPositions', () => mocks)
 
 const lot = { symbol: 'NIFTYCE', lotId: 'L1', side: 'BUY' as const,
@@ -13,17 +13,20 @@ const lot = { symbol: 'NIFTYCE', lotId: 'L1', side: 'BUY' as const,
 
 afterEach(() => {
   mocks.saveVirtualStop.mockReset()
+  mocks.saveVirtualTarget.mockReset()
   stoplossValue.value = 20
-  showToast.value = false
-  toastMessage.value = ''
+  targetValue.value = 20
   protectionBusy.value = new Set()
 })
 
-it('sets the initial virtual SL from entry and configured points', async () => {
+it('shows an inactive LTP-based SL and activates it only on adjustment', async () => {
   stoplossValue.value = 10
-  const wrapper = mount(VirtualStopLevel, { props: { lot } })
-  await wrapper.find('button').trigger('click')
-  expect(mocks.saveVirtualStop).toHaveBeenCalledWith(lot, 90)
+  const wrapper = mount(VirtualStopLevel, { props: { lot, ltp: 120 } })
+  expect(wrapper.text()).toContain('110.00')
+  expect(wrapper.text()).toContain('Not active')
+  expect(mocks.saveVirtualStop).not.toHaveBeenCalled()
+  await wrapper.get('[aria-label="Increase virtual SL by Rs 1"]').trigger('click')
+  expect(mocks.saveVirtualStop).toHaveBeenCalledWith(lot, 111)
 })
 
 it('adjusts or removes the independent virtual SL without editing it', async () => {
@@ -37,10 +40,28 @@ it('adjusts or removes the independent virtual SL without editing it', async () 
   expect(mocks.saveVirtualStop.mock.calls).toEqual([[current, 91], [current, 89], [current, null]])
 })
 
-it('rejects an initial price that would be nonpositive', async () => {
+it('clamps a nonpositive suggested SL to 0.05', async () => {
   stoplossValue.value = 150
+  const wrapper = mount(VirtualStopLevel, { props: { lot, ltp: 100 } })
+  expect(wrapper.text()).toContain('0.05')
+  await wrapper.get('[aria-label="Decrease virtual SL by Rs 1"]').trigger('click')
+  expect(mocks.saveVirtualStop).toHaveBeenCalledWith(lot, 0.05)
+})
+
+it('uses inverse LTP-based levels for shorts and saves target independently', async () => {
+  stoplossValue.value = 10
+  targetValue.value = 20
+  const short = { ...lot, side: 'SELL' as const }
+  const sl = mount(VirtualStopLevel, { props: { lot: short, ltp: 100 } })
+  const target = mount(VirtualStopLevel, { props: { lot: short, ltp: 100, level: 'target' } })
+  expect(sl.text()).toContain('110.00')
+  expect(target.text()).toContain('80.00')
+  await target.get('[aria-label="Decrease virtual target by Rs 1"]').trigger('click')
+  expect(mocks.saveVirtualTarget).toHaveBeenCalledWith(short, 79)
+})
+
+it('does not activate a suggested level without valid LTP', async () => {
   const wrapper = mount(VirtualStopLevel, { props: { lot } })
-  await wrapper.find('button').trigger('click')
+  expect(wrapper.get('[aria-label="Increase virtual SL by Rs 1"]').attributes('disabled')).toBeDefined()
   expect(mocks.saveVirtualStop).not.toHaveBeenCalled()
-  expect(showToast.value).toBe(true)
 })

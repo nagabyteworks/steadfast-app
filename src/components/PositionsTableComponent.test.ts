@@ -66,35 +66,36 @@ it('shows the SL-LMT action between Side and SL without client trailing controls
   expect(headers).not.toContain('Target Trailing')
   expect(wrapper.text()).toContain('Group 1 · 2 lot(s)')
   expect(wrapper.text()).toContain('90')
-  expect(wrapper.text()).toContain('120')
+  expect(wrapper.text()).toContain('125')
   expect(wrapper.text()).not.toContain('SL-LMT:')
   const cells = wrapper.find('.lot-position-row').findAll('td')
-  expect(cells[6].text()).toContain('90.00')
-  expect(cells[8].text()).toContain('120.00')
+  expect(cells[6].text()).toContain('85.00')
+  expect(cells[8].text()).toContain('125.00')
+  expect(cells[6].text()).toContain('Not active')
   expect(cells[6].find('input').exists()).toBe(false)
   expect(cells[8].find('input').exists()).toBe(false)
   expect(cells[6].find('[aria-label*="Delete"]').exists()).toBe(false)
   expect(cells[2].text()).not.toContain('ENTRY-1')
 })
 
-it('shows saved SL and target levels read-only while broker confirmation is unresolved', () => {
+it('keeps virtual levels independent when broker confirmation is unresolved', () => {
   setupGroupedPosition()
   brokerStops.value = [{ ...stop, state: 'uncertain', message: 'Broker order missing or ambiguous' }]
+  brokerLots.value = brokerLots.value.map(lot => ({ ...lot, virtualStopLoss: 90, virtualTarget: 120 }))
   const wrapper = mountTable()
   const groupRow = wrapper.find('.lot-position-row')
 
   expect(groupRow.text()).toContain('90')
   expect(groupRow.text()).toContain('120')
   expect(groupRow.text()).not.toContain('Check broker')
-  expect(groupRow.find('[aria-label="Increase trigger by Rs 1"]').exists()).toBe(false)
-  expect(groupRow.find('[aria-label="Increase target by Rs 1"]').exists()).toBe(false)
-  expect(groupRow.find('[title="Broker order missing or ambiguous"]').exists()).toBe(true)
+  expect(groupRow.find('[aria-label="Increase virtual SL by Rs 1"]').exists()).toBe(true)
+  expect(groupRow.find('[aria-label="Increase virtual target by Rs 1"]').exists()).toBe(true)
 })
 
 it('shows virtual SL and target without broker status or fallback text', () => {
   setupGroupedPosition()
   brokerStops.value = []
-  brokerLots.value = brokerLots.value.map(lot => ({ ...lot, virtualStopLoss: 90 }))
+  brokerLots.value = brokerLots.value.map(lot => ({ ...lot, virtualStopLoss: 90, virtualTarget: 120 }))
   const wrapper = mountTable()
   const groupRow = wrapper.find('.lot-position-row')
 
@@ -115,37 +116,24 @@ it('shows an emergency exit as pending rather than protected and prevents anothe
   expect(groupRow.find('[aria-label="Increase trigger by Rs 1"]').exists()).toBe(false)
 })
 
-it('changes the grouped broker trigger in one-rupee increments', async () => {
+it('shows LTP-based inactive controls without creating broker protection', async () => {
   setupGroupedPosition()
-  brokerLots.value = brokerLots.value.map(lot => ({ ...lot, exchange: 'NFO', productType: 'M' }))
-  flatTradeBook.value = [{
-    tsym: position.tsym, exch: 'NFO', prd: 'M', norenordno: 'ENTRY-1', flid: 'F1',
-    trantype: 'B', flqty: '150', flprc: '100', fltm: '02-12-2026 09:20:00'
-  }]
   const wrapper = mountTable()
-
-  await wrapper.find('button[aria-label="Increase trigger by Rs 1"]').trigger('click')
-
-  await vi.waitFor(() => {
-    expect(protectionMocks.changeBrokerLevel).toHaveBeenCalledWith(
-      'NIFTYCE', 'L1', 'trigger', 91, 'ENTRY-1'
-    )
-  })
+  const cells = wrapper.find('.lot-position-row').findAll('td')
+  expect(cells[6].text()).toContain('85.00')
+  expect(cells[8].text()).toContain('125.00')
+  expect(cells[6].text()).toContain('Not active')
+  expect(protectionMocks.changeBrokerLevel).not.toHaveBeenCalled()
 })
 
-it('accumulates quick target adjustments before submitting', async () => {
+it('keeps an active virtual target fixed when LTP changes', async () => {
   setupGroupedPosition()
+  brokerLots.value = brokerLots.value.map(lot => ({ ...lot, virtualTarget: 120 }))
   const wrapper = mountTable()
   const groupRow = wrapper.find('.lot-position-row')
-  const increase = groupRow.find('button[aria-label="Increase target by Rs 1"]')
-  await increase.trigger('click')
-  await increase.trigger('click')
-  expect(groupRow.findAll('td')[8].text()).toContain('122.00')
-  await vi.waitFor(() => {
-    expect(protectionMocks.changeBrokerLevel).toHaveBeenCalledWith(
-      'NIFTYCE', 'L1', 'target', 122, 'ENTRY-1'
-    )
-  })
+  positionLTPs.value = { NIFTYCE: 110 }
+  await wrapper.vm.$nextTick()
+  expect(groupRow.findAll('td')[8].text()).toContain('120.00')
   wrapper.unmount()
 })
 
@@ -276,8 +264,8 @@ it('shows the open SL-LMT trigger in a group lot instead of the plus button', ()
   const wrapper = mountTable()
   const groupRow = wrapper.find('.lot-position-row')
 
-  expect(groupRow.find('[aria-label="Decrease trigger by Rs 1"]').exists()).toBe(true)
-  expect(groupRow.find('[aria-label="Increase trigger by Rs 1"]').exists()).toBe(true)
+  expect(groupRow.find('[aria-label="Decrease virtual SL by Rs 1"]').exists()).toBe(true)
+  expect(groupRow.find('[aria-label="Increase virtual SL by Rs 1"]').exists()).toBe(true)
   expect(groupRow.find('button[aria-label="Place SL-LMT for group ENTRY-1"]').exists()).toBe(false)
   expect(groupRow.text()).toContain('90')
 })

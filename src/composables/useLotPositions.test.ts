@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest'
 import {
   currentTime, flatTradePositionBook, flatTradeBook, positionLTPs, selectedBroker, showToast, toastMessage
 } from '@/stores/globalStore'
-import { brokerLots, deriveLotPositions, exitableLotCount, groupedLotPositionsBySymbol, saveLotProtection, exitSingleLot } from './useLotPositions'
+import { brokerLots, deriveLotPositions, exitableLotCount, groupedLotPositionsBySymbol, saveLotProtection, saveVirtualTarget, exitSingleLot } from './useLotPositions'
 import { placeOrderForPosition } from './useOrderManagement'
 vi.mock('./useOrderManagement', () => ({ placeOrderForPosition: vi.fn() }))
 vi.mock('./useRiskManagement', () => ({ syncRiskRules: vi.fn() }))
@@ -11,10 +11,12 @@ vi.mock('@/api/lots', () => ({
   fetchLots: vi.fn(),
   syncLots: vi.fn(),
   updateLotProtection: vi.fn(),
+  updateVirtualStop: vi.fn(),
+  updateVirtualTarget: vi.fn(),
   exitLots: vi.fn(),
   exitLot: vi.fn()
 }))
-import { updateLotProtection, exitLot } from '@/api/lots'
+import { updateLotProtection, updateVirtualTarget, exitLot } from '@/api/lots'
 
 const position = { tsym: 'NIFTYCE', netqty: '150', exch: 'NFO', prd: 'M', lp: 105, ls: 75 }
 const lot = (lotId: string, overrides = {}) => ({
@@ -46,6 +48,16 @@ it('groups contract lots by entry order and exits at group granularity', () => {
   expect(group.quantity).toBe(150)
   expect(group.remainingQuantity).toBe(150)
   expect(exitableLotCount(position)).toBe(2)
+})
+
+it('warns that pending broker stops need manual handling when a target is activated', async () => {
+  const member = lot('L1')
+  brokerLots.value = [member]
+  vi.mocked(updateVirtualTarget).mockResolvedValue({ lots: [{ ...member, virtualTarget: 120 }] })
+  await saveVirtualTarget(member, 120)
+  expect(brokerLots.value[0].virtualTarget).toBe(120)
+  expect(showToast.value).toBe(true)
+  expect(toastMessage.value).toContain('pending broker stops')
 })
 
 it('shows a closed lot for at most one minute', () => {
