@@ -71,7 +71,7 @@ it('shows the SL-LMT action between Side and SL without client trailing controls
   const cells = wrapper.find('.lot-position-row').findAll('td')
   expect(cells[6].text()).toContain('85.00')
   expect(cells[8].text()).toContain('125.00')
-  expect(cells[6].text()).toContain('Not active')
+  expect(cells[6].text()).not.toContain('Not active')
   expect(cells[6].find('input').exists()).toBe(false)
   expect(cells[8].find('input').exists()).toBe(false)
   expect(cells[6].find('[aria-label*="Delete"]').exists()).toBe(false)
@@ -122,7 +122,7 @@ it('shows LTP-based inactive controls without creating broker protection', async
   const cells = wrapper.find('.lot-position-row').findAll('td')
   expect(cells[6].text()).toContain('85.00')
   expect(cells[8].text()).toContain('125.00')
-  expect(cells[6].text()).toContain('Not active')
+  expect(cells[6].text()).not.toContain('Not active')
   expect(protectionMocks.changeBrokerLevel).not.toHaveBeenCalled()
 })
 

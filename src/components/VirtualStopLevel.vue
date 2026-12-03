@@ -2,14 +2,21 @@
   <div class="risk-level" :title="description">
     <button class="risk-adjust decrease" :aria-label="`Decrease virtual ${label} by Rs 1`" :disabled="busy || shownValue == null"
       @click="adjust(-1)">−</button>
-    <span class="risk-number" :class="{ suggested: value == null }">{{ formatPrice(shownValue) }}</span>
+    <span class="risk-number" :class="{ suggested: value == null, trailing: trailing }">{{ formatPrice(shownValue) }}</span>
     <button class="risk-adjust increase" :aria-label="`Increase virtual ${label} by Rs 1`" :disabled="busy || shownValue == null"
       @click="adjust(1)">+</button>
     <button v-if="level === 'stop' && value != null" class="delete-stop" aria-label="Delete virtual SL"
       :disabled="busy" @click="saveVirtualStop(lot, null)">
       <font-awesome-icon icon="trash" />
     </button>
-    <small v-if="value == null" class="inactive">Not active</small>
+    <button v-if="level === 'target'" class="trail-toggle" aria-label="Enable target trailing" :aria-pressed="trailing"
+      :disabled="busy || trailing || shownValue == null || !validStep" @click="enableTrailing">T</button>
+    <button v-if="level === 'target' && trailing" class="delete-stop" aria-label="Disable target trailing"
+      :disabled="busy" @click="saveVirtualTrailing(lot, null)">
+      <font-awesome-icon icon="trash" />
+    </button>
+    <span v-if="level === 'target' && lot.virtualTrailPendingStop != null" class="text-warning"
+      aria-label="Trailing update awaiting broker confirmation">!</span>
   </div>
 </template>
 
@@ -17,17 +24,21 @@
 import { computed } from 'vue'
 import { FontAwesomeIcon } from '@/font-awesome'
 import { formatPrice } from '@/composables/useFormatters'
-import { saveVirtualStop, saveVirtualTarget } from '@/composables/useLotPositions'
+import { saveVirtualStop, saveVirtualTarget, saveVirtualTrailing } from '@/composables/useLotPositions'
 import { protectionBusy } from '@/stores/brokerProtection'
-import { stoplossValue, targetValue } from '@/stores/globalStore'
+import { stoplossValue, targetValue, targetTrailValue } from '@/stores/globalStore'
 
 const props = withDefaults(defineProps<{ lot: {
   symbol: string; lotId: string; groupLotIds?: string[]; side: 'BUY' | 'SELL';
   virtualStopLoss?: number | null; virtualTarget?: number | null;
+  virtualTargetTrailStep?: number | null;
+  virtualTrailPendingStop?: number | null;
 }; ltp?: number | string | null; level?: 'stop' | 'target' }>(), { level: 'stop', ltp: null })
 const label = computed(() => props.level === 'stop' ? 'SL' : 'target')
 const value = computed(() => props.level === 'stop' ? props.lot.virtualStopLoss ?? null : props.lot.virtualTarget ?? null)
 const busy = computed(() => protectionBusy.value.has(props.lot.symbol))
+const trailing = computed(() => props.level === 'target' && props.lot.virtualTargetTrailStep != null)
+const validStep = computed(() => Number.isFinite(Number(targetTrailValue.value)) && Number(targetTrailValue.value) >= 0.01)
 const suggested = computed(() => {
   const ltp = Number(props.ltp)
   const points = Number(props.level === 'stop' ? stoplossValue.value : targetValue.value)
@@ -37,10 +48,16 @@ const suggested = computed(() => {
   return props.level === 'stop' ? Math.max(0.05, price) : price > 0 ? price : null
 })
 const shownValue = computed(() => value.value ?? suggested.value)
-const description = computed(() => value.value == null
-  ? `Suggested virtual ${label.value}; not active until adjusted`
+const description = computed(() => props.lot.virtualTrailPendingStop != null && props.level === 'target'
+  ? 'Trailing update awaits broker confirmation; verify the broker SL-LMT'
+  : value.value == null
+  ? `Suggested virtual ${label.value}; not active until adjusted${props.level === 'target' ? ' or T is enabled' : ''}`
   : props.level === 'stop' ? 'Virtual SL is suspended while a broker SL-LMT exists'
+    : trailing.value ? 'Target trailing advances virtual SL; managed broker stop changes require confirmation'
     : 'Virtual target exits the group; pending broker stops may remain active')
+const enableTrailing = () => {
+  if (shownValue.value != null && validStep.value) void saveVirtualTrailing(props.lot, Number(targetTrailValue.value), shownValue.value)
+}
 const adjust = (delta: number) => {
   if (shownValue.value == null) return
   const next = Number((shownValue.value + delta).toFixed(2))
@@ -53,14 +70,14 @@ const adjust = (delta: number) => {
 <style scoped>
 .risk-level { display: inline-flex; align-items: center; gap: .3rem; white-space: nowrap; }
 .risk-number { padding: 0 .35rem; border: 1px solid var(--bs-gray-600); border-radius: .2rem; }
+.risk-number.trailing { color: white; background: var(--bs-success); border-color: var(--bs-success); }
 .suggested { border-style: dashed; }
 .risk-adjust { padding: 0; width: 1.1rem; height: 1.1rem; line-height: .9rem; border: 1px solid currentColor; border-radius: 50%; background: transparent; }
 .decrease, .delete-stop { color: var(--bs-danger); }
 .increase { color: var(--bs-success); }
 .delete-stop { padding: 0 .15rem; border: 0; background: transparent; }
-.inactive { color: var(--bs-gray-600); font-size: .7rem; }
+.trail-toggle { padding: 0 .15rem; border: 0; background: transparent; color: var(--bs-success); font-weight: 600; }
 @media (prefers-color-scheme: dark) {
   .risk-number { border-color: var(--bs-gray-400); }
-  .inactive { color: var(--bs-gray-400); }
 }
 </style>

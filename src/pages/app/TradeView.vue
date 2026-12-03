@@ -108,16 +108,16 @@
         </div>
 
         <!-- Trading Symbols & Strikes -->
-        <div class="row align-items-center justify-content-between mt-3">
+        <div class="row strike-row align-items-center justify-content-between mt-3">
           <!-- Call Strike Selection -->
           <div class="col-6 col-md-4 col-lg-4">
             <!-- Call Strike Details -->
             <div class="row mt-2">
-              <div class="col-12 d-flex align-items-center justify-content-between">
-                <span class="text-wrap">
+              <div class="col-12 strike-header">
+                <span class="strike-symbol">
                   {{ formatTradingSymbol(selectedCallStrike.tradingSymbol, true) }}
                 </span>
-                <StrikeSelector class="ms-2" label="Call" v-model="selectedCallStrike" :strikes="callStrikes"
+                <StrikeSelector label="Call" v-model="selectedCallStrike" :strikes="callStrikes"
                   @change="updateTradingSymbol"
                   @wheel="(e) => handleFormInputMouseScroll(e, { type: 'strike', strikeType: 'CALL' })" />
                 <div class="text-muted" v-if="showStrikeDetails">Security ID: {{ selectedCallStrike.securityId }}</div>
@@ -219,13 +219,13 @@
           <div class="col-6 col-md-4 col-lg-4">
             <!-- Put Strike Details -->
             <div class="row mt-2">
-              <div class="col-12 d-flex align-items-center justify-content-between">
-                <StrikeSelector class="me-2" label="Put" v-model="selectedPutStrike" :strikes="putStrikes"
-                  @change="updateTradingSymbol"
-                  @wheel="(e) => handleFormInputMouseScroll(e, { type: 'strike', strikeType: 'PUT' })" />
-                <span class="text-wrap">
+              <div class="col-12 strike-header put-strike">
+                <span class="strike-symbol">
                   {{ formatTradingSymbol(selectedPutStrike.tradingSymbol, true) }}
                 </span>
+                <StrikeSelector label="Put" v-model="selectedPutStrike" :strikes="putStrikes"
+                  @change="updateTradingSymbol"
+                  @wheel="(e) => handleFormInputMouseScroll(e, { type: 'strike', strikeType: 'PUT' })" />
                 <div class="text-muted" v-if="showStrikeDetails">Security ID: {{ selectedPutStrike.securityId }}</div>
               </div>
               <div class="col-12 mt-2 d-flex flex-column-reverse flex-md-row align-items-start align-items-md-center justify-content-between">
@@ -1044,12 +1044,28 @@ onBeforeUnmount(() => {
   border-left: 0;
 }
 
+.strike-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  min-width: 0;
+}
+.strike-symbol { min-width: 0; overflow-wrap: anywhere; }
+
 @media (max-width: 767.98px) {
+  .strike-row { align-items: flex-start !important; }
+  .strike-header { flex-direction: column; align-items: flex-start; }
+  .strike-symbol { min-height: 3em; }
   .position-tabs .nav-item { flex: 1 1 0; min-width: 0; }
   .position-tabs .nav-link { padding: .5rem .2rem; text-align: center; white-space: nowrap; font-size: .75rem; }
   .position-tabs .nav-link span { margin-left: .25rem !important; }
   .daily-values { font-size: .75rem; }
   .daily-values > div { overflow-wrap: anywhere; }
+}
+
+@media (min-width: 768px) {
+  .put-strike .strike-symbol { order: 1; text-align: right; }
 }
 
 @media (min-width: 992px) {

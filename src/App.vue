@@ -1,7 +1,8 @@
 <template>
   <header></header>
 
-  <main :class="['container', ['/steadfast', '/'].includes(currentRoute) ? 'bg-color-2' : 'bg-color']">
+  <main :class="[currentRoute === '/steadfast' ? 'container-fluid' : 'container',
+    ['/steadfast', '/'].includes(currentRoute) ? 'bg-color-2' : 'bg-color']">
     <p v-if="productionAccountError" class="alert alert-danger">{{ productionAccountError }}</p>
     <RouterView />
   </main>

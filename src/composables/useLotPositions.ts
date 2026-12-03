@@ -11,18 +11,29 @@ import {
   showToast,
   currentTime
 } from '@/stores/globalStore'
-import { fetchLots, syncLots, updateLotProtection, updateVirtualStop, updateVirtualTarget, exitLots, exitLot } from '@/api/lots'
+import { fetchLots, syncLots, updateLotProtection, updateVirtualStop, updateVirtualTarget, updateVirtualTrailing, exitLots, exitLot } from '@/api/lots'
+import { logRequestError } from '@/api/requestError'
 import { syncRiskRules } from '@/composables/useRiskManagement'
 import { ownsLot, protectionBusy, stopFor, stopForGroup } from '@/stores/brokerProtection'
 import { placeOrderForPosition } from './useOrderManagement'
 
 export const brokerLots = ref([])
 let latestRead = 0
+let virtualWrites = 0
+let virtualRefreshPending = false
 
 export const refreshBrokerLots = async () => {
   const read = ++latestRead
   const data = await fetchLots()
   if (read === latestRead) brokerLots.value = data.lots
+}
+
+export const refreshVirtualLevels = async () => {
+  if (virtualWrites) {
+    virtualRefreshPending = true
+    return
+  }
+  await refreshBrokerLots()
 }
 
 export const syncLotLedger = async () => {
@@ -231,6 +242,8 @@ export const lotPositionsBySymbol = computed(() => {
         return { ...lot, serverOwned: true,
           ownedLotIds: [representative.lotId, ...owned.filter(item => item !== representative).map(item => item.lotId)],
           stopLoss: representative.stopLoss, virtualStopLoss: representative.virtualStopLoss, virtualTarget: representative.virtualTarget,
+          virtualTargetTrailStep: representative.virtualTargetTrailStep,
+          virtualTrailPendingStop: representative.virtualTrailPendingStop,
           target: representative.target, status: representative.status }
       })]
     }
@@ -297,6 +310,8 @@ export const groupedLotPositionsBySymbol = computed(() => {
         stopLoss: commonLevel('stopLoss'),
         virtualStopLoss: commonLevel('virtualStopLoss'),
         virtualTarget: commonLevel('virtualTarget'),
+        virtualTargetTrailStep: commonLevel('virtualTargetTrailStep'),
+        virtualTrailPendingStop: commonLevel('virtualTrailPendingStop'),
         target: commonLevel('target'),
         realizedPnl: members.some(lot => lot.realizedPnl == null) ? null :
           members.reduce((sum, lot) => sum + Number(lot.realizedPnl), 0),
@@ -319,32 +334,51 @@ const notify = (message) => {
   showToast.value = true
 }
 
-const saveVirtualLevel = async (lot, value: number | null, level: 'stop' | 'target') => {
+const saveVirtualLevel = async (lot, value: number | null, level: 'stop' | 'target' | 'trailing', target?: number) => {
   if (protectionBusy.value.has(lot.symbol)) {
     notify('Protection is changing; wait before updating the virtual level.')
     return
   }
   protectionBusy.value.add(lot.symbol)
+  virtualWrites++
   ++latestRead
   try {
-    const update = level === 'stop' ? updateVirtualStop : updateVirtualTarget
-    const response = await update(lot.groupLotIds?.[0] ?? lot.lotId, value)
+    const id = lot.groupLotIds?.[0] ?? lot.lotId
+    const response = level === 'trailing'
+      ? await updateVirtualTrailing(id, value, target)
+      : await (level === 'stop' ? updateVirtualStop : updateVirtualTarget)(id, value)
     if (!Array.isArray(response.lots)) throw new Error('Virtual level acknowledgement is incomplete.')
     ++latestRead
     const updated = new Map(response.lots.map(item => [item.lotId, item]))
     brokerLots.value = brokerLots.value.map(item => updated.get(item.lotId) ?? item)
     await syncRiskRules()
     if (level === 'target' && value != null) {
-      notify('Virtual target active. Manage pending broker stops manually to prevent a reversal.')
+      notify('Virtual target saved. Monitoring requires the broker stream; manage pending broker stops to prevent a reversal.')
+    }
+    if (level === 'trailing') {
+      notify(value == null
+        ? 'Target trailing disabled. The fixed target exit remains active and may trigger immediately.'
+        : 'Target trailing enabled. Verify your SL; manually placed SL-LMT orders must be updated by you.')
     }
   } catch (error) {
     notify(error.response?.data?.message || error.message || 'Unable to update virtual level.')
   } finally {
     protectionBusy.value.delete(lot.symbol)
+    virtualWrites--
+    if (!virtualWrites && virtualRefreshPending) {
+      virtualRefreshPending = false
+      try {
+        await refreshBrokerLots()
+      } catch (error) {
+        logRequestError('Unable to refresh virtual levels after a change', error)
+        notify('Unable to refresh virtual levels. Check the connection and refresh before retrying.')
+      }
+    }
   }
 }
 export const saveVirtualStop = (lot, value: number | null) => saveVirtualLevel(lot, value, 'stop')
 export const saveVirtualTarget = (lot, value: number | null) => saveVirtualLevel(lot, value, 'target')
+export const saveVirtualTrailing = (lot, step: number | null, target?: number) => saveVirtualLevel(lot, step, 'trailing', target)
 
 const isExitInFlight = (lot) => ['EXIT_PENDING', 'EXIT_PARTIALLY_FILLED', 'EXIT_COMPLETED'].includes(lot.status)
 export const isLotExitable = (lot) => {

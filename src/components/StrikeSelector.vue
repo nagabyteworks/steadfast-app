@@ -31,7 +31,8 @@ const selected = computed({ get: () => props.modelValue, set: select })
 </script>
 
 <style scoped>
-.strike-selector { display: inline-flex; align-items: center; gap: .3rem; }
+.strike-selector { display: inline-flex; align-items: center; gap: .3rem; max-width: 100%; }
+.strike-selector select { min-width: 0; }
 .strike-adjust { padding: 0; width: 1.1rem; height: 1.1rem; line-height: .9rem; border: 1px solid currentColor; border-radius: 50%; background: transparent; flex-shrink: 0; }
 .decrease { color: var(--bs-danger); }
 .increase { color: var(--bs-success); }

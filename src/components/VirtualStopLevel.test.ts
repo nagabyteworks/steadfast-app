@@ -2,10 +2,10 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import VirtualStopLevel from './VirtualStopLevel.vue'
-import { stoplossValue, targetValue } from '@/stores/globalStore'
+import { stoplossValue, targetValue, targetTrailValue } from '@/stores/globalStore'
 import { protectionBusy } from '@/stores/brokerProtection'
 
-const mocks = vi.hoisted(() => ({ saveVirtualStop: vi.fn(), saveVirtualTarget: vi.fn() }))
+const mocks = vi.hoisted(() => ({ saveVirtualStop: vi.fn(), saveVirtualTarget: vi.fn(), saveVirtualTrailing: vi.fn() }))
 vi.mock('@/composables/useLotPositions', () => mocks)
 
 const lot = { symbol: 'NIFTYCE', lotId: 'L1', side: 'BUY' as const,
@@ -14,8 +14,10 @@ const lot = { symbol: 'NIFTYCE', lotId: 'L1', side: 'BUY' as const,
 afterEach(() => {
   mocks.saveVirtualStop.mockReset()
   mocks.saveVirtualTarget.mockReset()
+  mocks.saveVirtualTrailing.mockReset()
   stoplossValue.value = 20
   targetValue.value = 20
+  targetTrailValue.value = 10
   protectionBusy.value = new Set()
 })
 
@@ -23,10 +25,23 @@ it('shows an inactive LTP-based SL and activates it only on adjustment', async (
   stoplossValue.value = 10
   const wrapper = mount(VirtualStopLevel, { props: { lot, ltp: 120 } })
   expect(wrapper.text()).toContain('110.00')
-  expect(wrapper.text()).toContain('Not active')
+  expect(wrapper.text()).not.toContain('Not active')
   expect(mocks.saveVirtualStop).not.toHaveBeenCalled()
   await wrapper.get('[aria-label="Increase virtual SL by Rs 1"]').trigger('click')
   expect(mocks.saveVirtualStop).toHaveBeenCalledWith(lot, 111)
+})
+
+it('enables target trailing using the displayed target and removes it without clearing the target', async () => {
+  const wrapper = mount(VirtualStopLevel, { props: { lot, ltp: 120, level: 'target' } })
+  expect(wrapper.text()).not.toContain('Not active')
+  await wrapper.get('[aria-label="Enable target trailing"]').trigger('click')
+  expect(mocks.saveVirtualTrailing).toHaveBeenCalledWith(lot, 10, 140)
+  const active = { ...lot, virtualTarget: 140, virtualTargetTrailStep: 10 }
+  await wrapper.setProps({ lot: active })
+  expect(wrapper.get('.risk-number').classes()).toContain('trailing')
+  expect(wrapper.get('[aria-label="Enable target trailing"]').attributes('aria-pressed')).toBe('true')
+  await wrapper.get('[aria-label="Disable target trailing"]').trigger('click')
+  expect(mocks.saveVirtualTrailing).toHaveBeenLastCalledWith(active, null)
 })
 
 it('adjusts or removes the independent virtual SL without editing it', async () => {

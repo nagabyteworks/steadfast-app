@@ -14,6 +14,8 @@ export const updateVirtualStop = async (lotId: string, value: number | null) =>
   (await axios.patch(`${endpoint}/${encodeURIComponent(lotId)}/virtual-stop`, { value })).data
 export const updateVirtualTarget = async (lotId: string, value: number | null) =>
   (await axios.patch(`${endpoint}/${encodeURIComponent(lotId)}/virtual-target`, { value })).data
+export const updateVirtualTrailing = async (lotId: string, value: number | null, target?: number) =>
+  (await axios.patch(`${endpoint}/${encodeURIComponent(lotId)}/virtual-trailing`, { value, target })).data
 export const exitLot = async (lotId, ltp, lots?: number) =>
   (await axios.post(`${endpoint}/${encodeURIComponent(lotId)}/exit`, {
     ...(ltp ? { ltp } : {}), ...(lots == null ? {} : { lots })

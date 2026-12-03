@@ -11,11 +11,12 @@ import {
   reconnectAttempts,
   reconnectTimeout, sensexPrice, latestCallLTP, lastMarketDataAt,
   positionSecurityIds, flatTradePositionBook, positionLTPs, positionLTPUpdatedAt,
-  riskRules
+  riskRules, showToast, toastMessage
 } from '@/stores/globalStore'
 import { brokerLots } from '@/composables/useLotPositions'
 import { brokerStatus } from '@/composables/useBrokerFunctions'
 import { connectWebSocket, disconnectWebSocket, handleWebSocketMessage } from './useWebSocket'
+import * as lotsApi from '@/api/lots'
 
 vi.mock('@/composables/useBrokerFunctions', () => ({
   brokerStatus: { value: 'Connected' }
@@ -188,6 +189,25 @@ describe('broker WebSocket lifecycle', () => {
     }) })
     expect(riskRules.value.NIFTYCE).toMatchObject({ slPrice: 120, targetPrice: 125, rev: 4 })
     expect(brokerLots.value[0]).toMatchObject({ stopLoss: 120, target: 125 })
+  })
+
+  it('reloads saved virtual levels after a websocket change notification', async () => {
+    brokerLots.value = [{ lotId: 'L1', virtualStopLoss: 90, virtualTarget: 120 }]
+    const fetch = vi.spyOn(lotsApi, 'fetchLots').mockResolvedValue({
+      lots: [{ lotId: 'L1', virtualStopLoss: null, virtualTarget: 130 }]
+    })
+    handleWebSocketMessage({ data: JSON.stringify({ type: 'virtual_levels_changed' }) })
+    await vi.waitFor(() => expect(brokerLots.value[0]).toMatchObject({ virtualStopLoss: null, virtualTarget: 130 }))
+    expect(fetch).toHaveBeenCalledOnce()
+  })
+
+  it('surfaces a failed virtual-level refresh', async () => {
+    showToast.value = false
+    vi.spyOn(lotsApi, 'fetchLots').mockRejectedValue(new Error('offline'))
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    handleWebSocketMessage({ data: JSON.stringify({ type: 'virtual_levels_changed' }) })
+    await vi.waitFor(() => expect(showToast.value).toBe(true))
+    expect(toastMessage.value).toContain('Unable to refresh virtual levels')
   })
 
   it('matches position exchange as well as numeric token and preserves replay timestamps', () => {

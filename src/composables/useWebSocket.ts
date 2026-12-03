@@ -1,5 +1,6 @@
 import { markRaw } from 'vue'
 import { isProductionProfile } from '@/config/profile'
+import { logRequestError } from '@/api/requestError'
 
 import {
   socket,
@@ -45,9 +46,11 @@ import {
   putClosePrice,
   flatTradePositionBook,
   shoonyaPositionBook,
-  riskRules
+  riskRules,
+  showToast,
+  toastMessage
 } from '@/stores/globalStore'
-import { brokerLots } from '@/composables/useLotPositions'
+import { brokerLots, refreshVirtualLevels } from '@/composables/useLotPositions'
 
 import { brokerStatus } from '@/composables/useBrokerFunctions'
 
@@ -257,6 +260,16 @@ export const connectWebSocket = () => {
 export const handleWebSocketMessage = (event) => {
   try {
     const data = JSON.parse(event.data)
+    if (data.type === 'virtual_levels_changed') {
+      if (selectedBroker.value?.brokerName === 'Flattrade') {
+        void refreshVirtualLevels().catch(error => {
+          logRequestError('Unable to refresh virtual levels after WebSocket notification', error)
+          toastMessage.value = 'Unable to refresh virtual levels. Check the connection and refresh.'
+          showToast.value = true
+        })
+      }
+      return
+    }
     if (data.type === 'risk_progress') {
       if (Array.isArray(data.rules)) {
         const nextRules = { ...riskRules.value }
