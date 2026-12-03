@@ -51,7 +51,13 @@
                         </td>
                         <td :class="{ 'text-success': Number(position.netqty) > 0, 'text-danger': Number(position.netqty) < 0 }">
                             {{ Number(position.netqty) > 0 ? 'BUY' : Number(position.netqty) < 0 ? 'SELL' : '-' }} </td>
-                        <td>-</td>
+                        <td>
+                            <button v-if="hasOpenQuantity(position)" type="button"
+                                class="btn btn-outline-success btn-xs"
+                                :aria-label="'Place parent SL-LMT for ' + position.tsym"
+                                @click="$emit('place-stop-order', position)">+</button>
+                            <span v-else>-</span>
+                        </td>
                         <td>-</td>
                         <td style="width: 80px;"
                             :class="{ 'text-success': parseFloat(String(positionLTPs[position.tsym])) > parseFloat(String(position.totbuyavgprc)), 'text-danger': parseFloat(String(positionLTPs[position.tsym])) < parseFloat(String(position.totbuyavgprc)) }">
@@ -95,22 +101,23 @@
                         <td :class="lot.remainingQuantity > 0 ? 'text-success' : 'text-secondary'">{{ lot.remainingQuantity }}</td>
                         <td :class="{ 'text-success': lot.side === 'BUY', 'text-danger': lot.side === 'SELL' }">{{ lot.side }}</td>
                         <td>
-                            <button v-if="lot.remainingQuantity > 0" type="button" class="btn btn-outline-success btn-xs"
+                            <BrokerStopLevel v-if="managed && lot.serverOwned && openGroupStop(lot, position)"
+                                :symbol="position.tsym" :lot-id="lot.lotId" :group-id="lot.groupId"
+                                :member-lot-ids="lot.groupLotIds" field="trigger" />
+                            <button v-else-if="lot.remainingQuantity > 0" type="button" class="btn btn-outline-success btn-xs"
                                 :aria-label="'Place SL-LMT for group ' + lot.groupId"
                                 @click="$emit('place-stop-order', position, lot.remainingQuantity)">+</button>
                         </td>
                         <td>
                             <BrokerStopLevel v-if="managed && lot.serverOwned" :symbol="position.tsym" :lot-id="lot.lotId"
                                 :group-id="lot.groupId" :member-lot-ids="lot.groupLotIds" field="trigger" />
-                            <EditableRiskValue v-else-if="!managed && lot.remainingQuantity > 0" :value="lot.stopLoss"
+                            <EditableRiskValue v-else-if="lot.remainingQuantity > 0" :value="lot.stopLoss"
                                 @commit="(price) => $emit('edit-lot-stoploss', lot, price)" />
                             <span v-else>-</span>
                         </td>
                         <td>{{ formatPrice(positionLTPs[position.tsym] ?? position.lp) }}</td>
                         <td>
-                            <BrokerStopLevel v-if="managed && lot.serverOwned" :symbol="position.tsym" :lot-id="lot.lotId"
-                                :group-id="lot.groupId" :member-lot-ids="lot.groupLotIds" field="target" />
-                            <EditableRiskValue v-else-if="!managed && lot.remainingQuantity > 0" :value="lot.target" bgClass="bg-success text-white"
+                            <EditableRiskValue v-if="lot.remainingQuantity > 0" :value="lot.target" bgClass="bg-success text-white"
                                 @commit="(price) => $emit('edit-lot-target', lot, price)" />
                             <span v-else>-</span>
                         </td>
@@ -167,6 +174,10 @@
                 <div class="d-flex justify-content-between align-items-center mb-2">
                     <div>
                         <small>Qty: {{ position.netqty }}</small>
+                        <button v-if="hasOpenQuantity(position)" type="button"
+                            class="btn btn-outline-success btn-xs ms-2"
+                            :aria-label="'Place parent SL-LMT for ' + position.tsym"
+                            @click="$emit('place-stop-order', position)">SL-LMT +</button>
                         <button v-if="position.netqty != 0" type="button" class="btn btn-outline-secondary btn-xs ms-2"
                             :aria-label="expandedSymbols.has(position.tsym) ? 'Hide lot groups' : 'Show lot groups'"
                             :aria-expanded="expandedSymbols.has(position.tsym)" @click="toggleGroups(position.tsym)">
@@ -204,18 +215,19 @@
                             <span :title="lot.unrealizedPnl == null ? 'Lot price information is unavailable' : undefined">U.P&amp;L: {{ formatPrice(lot.unrealizedPnl) }}</span>
                         </div>
                         <div class="d-flex gap-2 mt-2">
-                            <button v-if="lot.remainingQuantity > 0" type="button" class="btn btn-outline-success btn-xs"
+                            <BrokerStopLevel v-if="managed && lot.serverOwned && openGroupStop(lot, position)"
+                                :symbol="position.tsym" :lot-id="lot.lotId" :group-id="lot.groupId"
+                                :member-lot-ids="lot.groupLotIds" field="trigger" />
+                            <button v-else-if="lot.remainingQuantity > 0" type="button" class="btn btn-outline-success btn-xs"
                                 :aria-label="'Place SL-LMT for group ' + lot.groupId"
                                 @click="$emit('place-stop-order', position, lot.remainingQuantity)">SL-LMT +</button>
-                            <span>SL: <BrokerStopLevel v-if="managed && lot.serverOwned" :symbol="position.tsym" :lot-id="lot.lotId"
-                                :group-id="lot.groupId" :member-lot-ids="lot.groupLotIds" field="trigger" />
-                                <EditableRiskValue v-else-if="!managed && lot.remainingQuantity > 0" :value="lot.stopLoss"
+                            <span>SL:
+                                <EditableRiskValue v-if="lot.remainingQuantity > 0" :value="lot.stopLoss"
                                     @commit="(price) => $emit('edit-lot-stoploss', lot, price)" />
                                 <span v-else>-</span>
                             </span>
-                            <span>Target: <BrokerStopLevel v-if="managed && lot.serverOwned" :symbol="position.tsym" :lot-id="lot.lotId"
-                                :group-id="lot.groupId" :member-lot-ids="lot.groupLotIds" field="target" />
-                                <EditableRiskValue v-else-if="!managed && lot.remainingQuantity > 0" :value="lot.target" bgClass="bg-success text-white"
+                            <span>Target:
+                                <EditableRiskValue v-if="lot.remainingQuantity > 0" :value="lot.target" bgClass="bg-success text-white"
                                     @commit="(price) => $emit('edit-lot-target', lot, price)" />
                                 <span v-else>-</span>
                             </span>
@@ -288,6 +300,7 @@ import BrokerStopLevel from './BrokerStopLevel.vue'
 import { usesServerManagedAccount } from '@/config/profile'
 const managed = computed(() => usesServerManagedAccount && props.selectedBroker.brokerName === 'Flattrade')
 import { groupedLotPositionsBySymbol, exitableLotCount, isLotExitable } from '@/composables/useLotPositions'
+import { stopForGroup, stopsFor } from '@/stores/brokerProtection'
 
 const expandedSymbols = reactive(new Set(props.positions
     .filter(position => Number(position.netqty ?? position.netQty) !== 0)
@@ -352,6 +365,13 @@ const setLotsToExit = (position, event) => {
 
 const lotPositionsFor = (position) => (groupedLotPositionsBySymbol.value[position.tsym] || []).filter(lot =>
     (!lot.exchange || lot.exchange === position.exch) && (!lot.productType || lot.productType === position.prd))
+const openGroupStop = (lot, position) => {
+    if (!lot?.groupId) return null
+    const members = new Set(lot.groupLotIds || [])
+    const row = stopForGroup(position.tsym, lot.groupId) ||
+        stopsFor(position.tsym).find(item => members.has(item.lotId))
+    return row?.state === 'armed' && row.orderId ? row : null
+}
 const lotsMismatch = (position) => managed.value && Number(position.netqty) !== 0 &&
     lotPositionsFor(position).reduce((sum, lot) => sum + Number(lot.remainingQuantity || 0), 0) !==
         Math.abs(Number(position.netqty))

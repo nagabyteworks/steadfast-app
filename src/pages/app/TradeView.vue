@@ -409,9 +409,9 @@
     </form>
   </section>
 
-  <section v-if="brokerMessage" class="row mx-0 my-2 py-2 bg-color rounded broker-message"
+  <section class="row mx-0 my-2 py-2 bg-color rounded broker-message"
     role="status" aria-live="polite">
-    <div class="col-12 text-break">{{ brokerMessage }}</div>
+    <div class="col-12 text-break">{{ brokerMessage || '' }}</div>
   </section>
   <PnlComponent :stickyMTM="stickyMTM" :totalCapitalPercentage="totalCapitalPercentage"
     :totalBuyValue="totalBuyValue" :totalSellValue="totalSellValue"

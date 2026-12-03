@@ -84,6 +84,17 @@ it('shows saved SL and target levels read-only while broker confirmation is unre
   expect(groupRow.find('[title="Broker order missing or ambiguous"]').exists()).toBe(true)
 })
 
+it('shows virtual SL and target without broker status or fallback text', () => {
+  setupGroupedPosition()
+  brokerStops.value = []
+  const wrapper = mountTable()
+  const groupRow = wrapper.find('.lot-position-row')
+
+  expect(groupRow.text()).toContain('90')
+  expect(groupRow.text()).toContain('120')
+  expect(groupRow.text()).not.toContain('Check broker')
+})
+
 it('shows an emergency exit as pending rather than protected and prevents another exit', () => {
   setupGroupedPosition()
   brokerStops.value = [{ ...stop, kind: 'emergency_exit', state: 'exiting', message: 'Emergency limit exit awaiting broker confirmation' }]
@@ -207,18 +218,30 @@ it('shows the remaining two of five lots after a chronological partial close', (
   expect(wrapper.find('.lot-position-row').classes()).toContain('closed-position')
 })
 
-it('offers only group SL-LMT actions and hides parent SL-LMT actions', async () => {
+it('offers parent and group SL-LMT actions when no open order exists', async () => {
   setupGroupedPosition()
   brokerStops.value = []
   const wrapper = mountTable()
+  await wrapper.find('tbody button[aria-label="Place parent SL-LMT for NIFTYCE"]').trigger('click')
+  expect(wrapper.emitted('place-stop-order')?.[0]).toEqual([expect.objectContaining({ tsym: 'NIFTYCE' })])
   await wrapper.find('tbody button[aria-label="Place SL-LMT for group ENTRY-1"]').trigger('click')
-  expect(wrapper.emitted('place-stop-order')?.[0]).toEqual([expect.objectContaining({ tsym: 'NIFTYCE' }), 150])
-  expect(wrapper.find('tbody button[aria-label="Place SL-LMT for NIFTYCE"]').exists()).toBe(false)
+  expect(wrapper.emitted('place-stop-order')?.[1]).toEqual([expect.objectContaining({ tsym: 'NIFTYCE' }), 150])
   flatTradePositionBook.value = [{ ...position, netqty: '0' }]
   const closed = mount(PositionsTableComponent, {
     props: { selectedBroker: { brokerName: 'Flattrade' }, positions: [{ ...position, netqty: '0' }] }
   })
-  expect(closed.find('tbody button[aria-label="Place SL-LMT for NIFTYCE"]').exists()).toBe(false)
+  expect(closed.find('tbody button[aria-label="Place parent SL-LMT for NIFTYCE"]').exists()).toBe(false)
   expect(closed.find('tbody tr').classes()).toContain('closed-position')
   expect(closed.find('.list-group-item').classes()).toContain('closed-position')
+})
+
+it('shows the open SL-LMT trigger in a group lot instead of the plus button', () => {
+  setupGroupedPosition()
+  const wrapper = mountTable()
+  const groupRow = wrapper.find('.lot-position-row')
+
+  expect(groupRow.find('[aria-label="Decrease trigger by Rs 1"]').exists()).toBe(true)
+  expect(groupRow.find('[aria-label="Increase trigger by Rs 1"]').exists()).toBe(true)
+  expect(groupRow.find('button[aria-label="Place SL-LMT for group ENTRY-1"]').exists()).toBe(false)
+  expect(groupRow.text()).toContain('90')
 })
