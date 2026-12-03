@@ -10,8 +10,12 @@ export const fetchLots = async (symbol = null) => (
 export const syncLots = async () => (await axios.post(`${endpoint}/sync`)).data
 export const updateLotProtection = async (lotId, patch) =>
   (await axios.patch(`${endpoint}/${encodeURIComponent(lotId)}/protection`, patch)).data
-export const exitLot = async (lotId, ltp) =>
-  (await axios.post(`${endpoint}/${encodeURIComponent(lotId)}/exit`, ltp ? { ltp } : {})).data
+export const updateVirtualStop = async (lotId: string, value: number | null) =>
+  (await axios.patch(`${endpoint}/${encodeURIComponent(lotId)}/virtual-stop`, { value })).data
+export const exitLot = async (lotId, ltp, lots?: number) =>
+  (await axios.post(`${endpoint}/${encodeURIComponent(lotId)}/exit`, {
+    ...(ltp ? { ltp } : {}), ...(lots == null ? {} : { lots })
+  })).data
 export const exitLots = async (payload: {
   symbol: string; exchange?: string; productType?: string; ltp?: number | null
 } & ({ lots: number } | { all: true })) => (await axios.post(`${endpoint}/exit`, payload)).data

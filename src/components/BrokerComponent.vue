@@ -8,8 +8,8 @@
                     {{ broker.brokerName }} {{ maskBrokerClientId(broker.clientId) }}
                 </option>
             </select>
-            <font-awesome-icon icon="bolt" :class="brokerConnectionColor" :title="connectionLabel"
-                :aria-label="connectionLabel" />
+            <span class="small text-nowrap" :class="brokerStatus === 'Connected' ? 'text-success' : 'text-danger'"
+                :title="connectionLabel">{{ brokerStatus === 'Connected' ? 'Connected' : 'Not connected' }}</span>
         </div>
 
         <!-- Funds -->
@@ -21,9 +21,13 @@
                     maximumFractionDigits: 2
                 }) : 'N/A' }}</span>
             </span>
-            <span>
+            <span title="Estimate: broker margin used plus the cost of open long options">
                 <small class="text-muted">Used</small>
-                <span class="ms-1 fw-bold">₹{{ usedAmount }}</span>
+                <span class="ms-1 fw-bold">{{ usedAmount == null ? 'N/A' : '₹' + usedAmount.toLocaleString('en-IN', { maximumFractionDigits: 2 }) }}</span>
+            </span>
+            <span class="ms-3" title="Estimated next-day balance: Funds + Used + net P&amp;L; actual broker settlement can differ">
+                <small class="text-muted">Available (est.)</small>
+                <span class="ms-1 fw-bold">{{ projectedAvailable == null ? 'N/A' : '₹' + projectedAvailable.toLocaleString('en-IN', { maximumFractionDigits: 2 }) }}</span>
             </span>
         </div>
 
@@ -34,7 +38,6 @@
 import { computed } from 'vue';
 import { updateSelectedBrokerOnServer } from '../api/broker';
 import type { BrokerAccount } from '@/types/domain'
-import { FontAwesomeIcon } from '@/font-awesome'
 import { brokerConnectionColor } from '@/composables/useBrokerFunctions'
 
 const props = defineProps<{
@@ -42,7 +45,8 @@ const props = defineProps<{
     availableBrokers: BrokerAccount[];
     brokerStatus?: string;
     availableBalance?: number | null;
-    usedAmount?: number | string;
+    usedAmount?: number | null;
+    projectedAvailable?: number | null;
 }>();
 
 const emit = defineEmits<{
@@ -95,3 +99,7 @@ const getBrokerClientId = (brokerName: string) => {
     return clientId ? `(${clientId})` : '';
 }
 </script>
+
+<style scoped>
+select { width: auto; max-width: 100%; }
+</style>

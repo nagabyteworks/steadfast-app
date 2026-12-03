@@ -34,7 +34,8 @@ import {
   faArrowRight,
   faInfoCircle,
   faHandHoldingDollar,
-  faGem
+  faGem,
+  faTrash
 } from '@fortawesome/free-solid-svg-icons'
 
 import { faTelegram, faGithub } from '@fortawesome/free-brands-svg-icons'
@@ -75,7 +76,8 @@ library.add(
   faInfoCircle,
   faGithub,
   faHandHoldingDollar,
-  faGem
+  faGem,
+  faTrash
 )
 
 export { FontAwesomeIcon }

@@ -1,36 +1,33 @@
 <template>
-  <span v-if="row?.kind === 'emergency_exit'" :title="statusMessage">
+  <span v-if="row?.kind === 'emergency_exit' && readonly" :title="statusMessage">
     {{ row.state === 'uncertain' ? 'Exit unconfirmed' : 'Exit pending' }}
   </span>
-  <div v-else-if="editable && riskSyncAvailable && !protectionBusy.has(symbol)" class="btn-group btn-group-sm">
-    <button class="btn btn-outline-secondary btn-xs" :aria-label="`Decrease ${field} by Rs 1`"
+  <span v-else-if="row?.kind === 'emergency_exit'">{{ formatPrice(value) }}</span>
+  <div v-else-if="!readonly && editable && !mixed && riskSyncAvailable && !protectionBusy.has(symbol)" class="risk-level"
+    :title="field === 'trigger' ? 'Adjusts the broker SL-LMT trigger' : 'Adjusts the server virtual target'">
+    <button class="risk-adjust decrease" :aria-label="`Decrease ${field} by Rs 1`"
       @click="changeBy(-1)">−</button>
-    <EditableRiskValue :value="value" :bg-class="field === 'target' ? 'bg-success text-white' : 'bg-danger text-white'"
-      :title="field === 'trigger' ? 'Edit the broker SL-LMT trigger; the limit is offset by Rs 1' : 'Edit the server virtual target'"
-      @commit="price => debouncedChange(price)">
-      {{ mixed ? 'Mixed' : value ?? 'Set' }}
-    </EditableRiskValue>
-    <button class="btn btn-outline-secondary btn-xs" :aria-label="`Increase ${field} by Rs 1`"
+    <span class="risk-number">{{ formatPrice(pendingValue ?? value) }}</span>
+    <button class="risk-adjust increase" :aria-label="`Increase ${field} by Rs 1`"
       @click="changeBy(1)">+</button>
   </div>
   <span v-else-if="row" :title="statusMessage"
     :aria-label="`${field === 'trigger' ? 'Stop-loss' : 'Target'} ${mixed ? 'varies' : value ?? 'unavailable'}; ${statusMessage}`">
-    {{ mixed ? 'Mixed' : value ?? (row.state === 'uncertain' ? 'Check broker' : 'Pending') }}
+    {{ mixed ? 'Mixed' : formatPrice(value) }}
   </span>
-  <span v-else-if="value != null">{{ value }}</span>
-  <span v-else title="No confirmed broker stop for this group">Check broker</span>
+  <span v-else>{{ formatPrice(value) }}</span>
 </template>
 
 <script setup lang="ts">
-import { computed, onUnmounted } from 'vue'
+import { computed, onUnmounted, ref } from 'vue'
 import { debounce } from 'lodash'
 import { protectionBusy, stopFor, stopForGroup, stopsFor } from '@/stores/brokerProtection'
 import { openBrokerLots } from '@/composables/useBrokerProtection'
 import { riskSyncAvailable } from '@/stores/globalStore'
 import { changeBrokerLevel } from '@/composables/useBrokerProtection'
 import { brokerLots } from '@/composables/useLotPositions'
-import EditableRiskValue from './EditableRiskValue.vue'
-const props = defineProps<{ symbol: string; lotId?: string; groupId?: string; memberLotIds?: string[]; field: 'trigger' | 'target' }>()
+import { formatPrice } from '@/composables/useFormatters'
+const props = defineProps<{ symbol: string; lotId?: string; groupId?: string; memberLotIds?: string[]; field: 'trigger' | 'target'; readonly?: boolean }>()
 const rows = computed(() => {
   if (props.groupId) {
     const members = new Set(props.memberLotIds ?? [])
@@ -54,17 +51,30 @@ const value = computed(() => {
 })
 const statusMessage = computed(() =>
   row.value?.message || `Broker SL-LMT ${row.value?.state}; awaiting confirmation`)
-const editable = computed(() => confirmed.value || !rows.value.length && value.value != null)
-const scheduleChange = debounce((price: number) => {
-  void changeBrokerLevel(props.symbol, props.lotId ?? null, props.field, price, props.groupId)
+const editable = computed(() => confirmed.value)
+const pendingValue = ref<number | null>(null)
+const scheduleChange = debounce(async (price: number) => {
+  try {
+    await changeBrokerLevel(props.symbol, props.lotId ?? null, props.field, price, props.groupId)
+  } finally {
+    pendingValue.value = null
+  }
 }, 300)
-const debouncedChange = (price: number | null) => {
-  if (price == null) return
-  scheduleChange(price)
-}
 onUnmounted(() => scheduleChange.cancel())
 const changeBy = (delta: number) => {
   if (value.value == null) return
-  scheduleChange(Number((Number(value.value) + delta).toFixed(2)))
+  const next = Number((Number(pendingValue.value ?? value.value) + delta).toFixed(2))
+  if (next > 0) {
+    pendingValue.value = next
+    scheduleChange(next)
+  }
 }
 </script>
+
+<style scoped>
+.risk-level { display: inline-flex; align-items: center; gap: .3rem; white-space: nowrap; }
+.risk-number { padding: 0 .35rem; border: 1px solid var(--bs-secondary-color); border-radius: .2rem; }
+.risk-adjust { padding: 0; width: 1.1rem; height: 1.1rem; line-height: .9rem; border: 1px solid currentColor; border-radius: 50%; background: transparent; }
+.decrease { color: var(--bs-danger); }
+.increase { color: var(--bs-success); }
+</style>

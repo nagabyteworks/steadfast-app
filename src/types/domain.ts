@@ -49,6 +49,7 @@ export interface BrokerPosition extends BrokerRecord {
   netQty?: string | number;
   exch?: string;
   prd?: string;
+  ls?: string | number;
   totbuyavgprc?: string | number;
   totsellavgprc?: string | number;
   rpnl?: string | number;

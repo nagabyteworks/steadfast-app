@@ -22,10 +22,10 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-it('shows a lone message for exactly ten seconds and retains it in history', () => {
+it('shows a lone message for exactly five seconds and retains it in history', () => {
   toastMessage.value = 'First message'
   showToast.value = true
-  vi.advanceTimersByTime(9999)
+  vi.advanceTimersByTime(4999)
   expect(brokerMessage.value).toBe('First message')
   vi.advanceTimersByTime(1)
   expect(brokerMessage.value).toBe('')
@@ -47,7 +47,7 @@ it('shows queued notices one at a time for two seconds each, including the last'
 it('shortens a lone message when another arrives after it has already shown for two seconds', () => {
   toastMessage.value = 'First'
   showToast.value = true
-  vi.advanceTimersByTime(9000)
+  vi.advanceTimersByTime(3000)
   toastMessage.value = 'Second'
   vi.advanceTimersByTime(0)
   expect(brokerMessage.value).toBe('Second')
@@ -59,7 +59,7 @@ it('shortens a lone message when another arrives after it has already shown for 
 
 it('does not repopulate dismissed notices or extend unchanged notices on polling', () => {
   systemNotices.value = ['Persistent risk notice']
-  vi.advanceTimersByTime(9000)
+  vi.advanceTimersByTime(4000)
   systemNotices.value = ['Persistent risk notice']
   vi.advanceTimersByTime(1000)
   expect(brokerMessage.value).toBe('')
@@ -70,14 +70,14 @@ it('does not repopulate dismissed notices or extend unchanged notices on polling
   expect(notificationQueue.value).toEqual(['New risk notice'])
 })
 
-it('deduplicates identical source messages and refreshes the current message lifetime', () => {
+it('deduplicates identical source messages without extending the current lifetime', () => {
   toastMessage.value = 'Broker unavailable'
   showToast.value = true
-  vi.advanceTimersByTime(9000)
+  vi.advanceTimersByTime(4000)
   systemNotices.value = ['Broker unavailable']
   expect(notificationQueue.value).toEqual(['Broker unavailable'])
   expect(notificationHistory.value).toEqual(['Broker unavailable'])
-  vi.advanceTimersByTime(9999)
+  vi.advanceTimersByTime(999)
   expect(brokerMessage.value).toBe('Broker unavailable')
   vi.advanceTimersByTime(1)
   expect(brokerMessage.value).toBe('')
@@ -89,6 +89,16 @@ const mountNotices = () => {
   vi.spyOn(window, 'Audio').mockImplementation(() => audio)
   return mount(NotificationComponent, { props: { showToast: false, message: '' } })
 }
+
+it('closes the notification history on an outside click', async () => {
+  const wrapper = mountNotices()
+  await wrapper.find('[aria-label="Notices"]').trigger('click')
+  expect(wrapper.find('.notice-panel').exists()).toBe(true)
+  document.body.click()
+  await wrapper.vm.$nextTick()
+  expect(wrapper.find('.notice-panel').exists()).toBe(false)
+  wrapper.unmount()
+})
 
 it('opens retained newest-first history and supports per-message dismissal and Clear', async () => {
   systemNotices.value = ['First', 'Second']

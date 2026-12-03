@@ -31,14 +31,28 @@ export const availableBalance = computed(() => {
   return null
 })
 export const usedAmount = computed(() => {
-  if (selectedBroker.value?.brokerName === 'Flattrade') {
-    const marginUsed = Number(fundLimits.value.marginused) || 0
-    return marginUsed
-  } else if (selectedBroker.value?.brokerName === 'Shoonya') {
-    const marginUsed = Number(fundLimits.value.marginused) || 0
-    return marginUsed
+  const broker = selectedBroker.value?.brokerName
+  if (!['Flattrade', 'Shoonya'].includes(broker)) return null
+  const rawMargin = fundLimits.value.marginused
+  const margin = Number(rawMargin)
+  if (rawMargin == null || rawMargin === '' || !Number.isFinite(margin) || margin < 0) return null
+  const positions = broker === 'Flattrade' ? flatTradePositionBook.value : shoonyaPositionBook.value
+  let premium = 0
+  for (const position of positions) {
+    if (!['NFO', 'BFO'].includes(position.exch) ||
+        !/(?:CE|PE|[CP]\d+)$/i.test(String(position.tsym ?? ''))) continue
+    const rawQuantity = position.netqty ?? position.netQty
+    const quantity = Number(rawQuantity)
+    if (rawQuantity == null || rawQuantity === '' || !Number.isFinite(quantity)) return null
+    if (quantity <= 0) continue
+    const rawPrice = position.netavgprc ?? position.averagePrice
+    const price = Number(rawPrice)
+    const factor = Number(position.prcftr ?? position.multiplier ?? 1)
+    if (rawPrice == null || rawPrice === '' || !Number.isFinite(price) || price <= 0 ||
+        !Number.isFinite(factor) || factor <= 0) return null
+    premium += quantity * price * factor
   }
-  return 0
+  return margin + premium
 })
 export const totalNetQty = computed(() => {
   const calculateTotalQty = (positions) => {
@@ -102,7 +116,7 @@ export const positionsWithCalculatedProfit = computed(() => {
   return []
 })
 export const totalCapitalPercentage = computed(() => {
-  const totalMoney = Number(availableBalance.value) + Number(usedAmount.value)
+  const totalMoney = Number(availableBalance.value) + (Number(fundLimits.value.marginused) || 0)
   return totalMoney ? (Number(netPnl.value) / totalMoney) * 100 : 0
 })
 
@@ -206,6 +220,15 @@ export const otherTradingCharges = computed(() => tradingCharges.value.other)
 export const totalBrokerage = computed(() => tradingCharges.value.brokerage)
 export const totalTradingCharges = computed(() => tradingCharges.value.total)
 export const netPnl = computed(() => roundToPaise(totalProfit.value - totalTradingCharges.value))
+export const projectedAvailable = computed(() => {
+  if (availableBalance.value == null || usedAmount.value == null ||
+      fundLimits.value.cash == null || fundLimits.value.cash === '' ||
+      !Number.isFinite(Number(fundLimits.value.cash)) ||
+      fundLimits.value.payin != null && fundLimits.value.payin !== '' && !Number.isFinite(Number(fundLimits.value.payin))) {
+    return null
+  }
+  return roundToPaise(availableBalance.value + usedAmount.value + netPnl.value)
+})
 export const totalBuyValue = computed(() => {
   if (selectedBroker.value?.brokerName === 'Flattrade') {
     return flatTradePositionBook.value.reduce(

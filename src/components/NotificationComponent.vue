@@ -1,5 +1,5 @@
 <template>
-    <div class="notification-container d-flex align-items-center position-relative flex-grow-1">
+    <div ref="container" class="notification-container d-flex align-items-center position-relative flex-grow-1">
         <button type="button" class="notification-icon me-2 btn btn-link p-0 position-relative border-0"
             :class="{ 'has-notification': Boolean(brokerMessage) }" aria-label="Notices" @click="open = !open">
             <font-awesome-icon icon="bell" />
@@ -23,11 +23,16 @@
 </template>
 
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue';
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { FontAwesomeIcon } from '@/font-awesome';
 import { brokerMessage, notificationHistory, dismissNotification, clearNotifications } from '@/stores/globalStore';
 
 const open = ref(false);
+const container = ref<HTMLElement | null>(null);
+const closeOnOutsideClick = (event: MouseEvent) => {
+    if (event.target instanceof Node && !container.value?.contains(event.target)) open.value = false;
+};
+onMounted(() => document.addEventListener('click', closeOnOutsideClick));
 
 const props = defineProps({
     showToast: Boolean,
@@ -89,6 +94,7 @@ const clearNotification = () => {
 };
 
 onBeforeUnmount(() => {
+    document.removeEventListener('click', closeOnOutsideClick);
     clearTimeout(notificationTimer);
     audio.value.pause();
 });

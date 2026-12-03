@@ -11,7 +11,7 @@ import {
   showToast,
   currentTime
 } from '@/stores/globalStore'
-import { fetchLots, syncLots, updateLotProtection, exitLots, exitLot } from '@/api/lots'
+import { fetchLots, syncLots, updateLotProtection, updateVirtualStop, exitLots, exitLot } from '@/api/lots'
 import { syncRiskRules } from '@/composables/useRiskManagement'
 import { ownsLot, protectionBusy, stopFor, stopForGroup } from '@/stores/brokerProtection'
 import { placeOrderForPosition } from './useOrderManagement'
@@ -230,7 +230,8 @@ export const lotPositionsBySymbol = computed(() => {
         const representative = owned.find(item => item.remainingQuantity > 0) || owned[0]
         return { ...lot, serverOwned: true,
           ownedLotIds: [representative.lotId, ...owned.filter(item => item !== representative).map(item => item.lotId)],
-          stopLoss: representative.stopLoss, target: representative.target, status: representative.status }
+          stopLoss: representative.stopLoss, virtualStopLoss: representative.virtualStopLoss,
+          target: representative.target, status: representative.status }
       })]
     }
     const persistedNet = persisted.reduce((sum, lot) => sum +
@@ -294,6 +295,7 @@ export const groupedLotPositionsBySymbol = computed(() => {
           : null,
         exitAveragePrice: closedQuantity ? exitValue / closedQuantity : null,
         stopLoss: commonLevel('stopLoss'),
+        virtualStopLoss: commonLevel('virtualStopLoss'),
         target: commonLevel('target'),
         realizedPnl: members.some(lot => lot.realizedPnl == null) ? null :
           members.reduce((sum, lot) => sum + Number(lot.realizedPnl), 0),
@@ -316,21 +318,40 @@ const notify = (message) => {
   showToast.value = true
 }
 
+export const saveVirtualStop = async (lot, value: number | null) => {
+  if (protectionBusy.value.has(lot.symbol)) {
+    notify('Protection is changing; wait before updating the virtual SL.')
+    return
+  }
+  protectionBusy.value.add(lot.symbol)
+  ++latestRead
+  try {
+    const response = await updateVirtualStop(lot.groupLotIds?.[0] ?? lot.lotId, value)
+    if (!Array.isArray(response.lots)) throw new Error('Virtual SL acknowledgement is incomplete.')
+    ++latestRead
+    const updated = new Map(response.lots.map(item => [item.lotId, item]))
+    brokerLots.value = brokerLots.value.map(item => updated.get(item.lotId) ?? item)
+    await syncRiskRules()
+  } catch (error) {
+    notify(error.response?.data?.message || error.message || 'Unable to update virtual SL.')
+  } finally {
+    protectionBusy.value.delete(lot.symbol)
+  }
+}
+
 const isExitInFlight = (lot) => ['EXIT_PENDING', 'EXIT_PARTIALLY_FILLED', 'EXIT_COMPLETED'].includes(lot.status)
 export const isLotExitable = (lot) => {
   const groupId = lot.groupId || lot.entryOrderId || `legacy:${lot.lotId}`
   const stop = stopForGroup(lot.symbol, groupId) ?? stopFor(lot.symbol, lot.lotId)
-  return lot.remainingQuantity > 0 && !isExitInFlight(lot) && stop?.kind !== 'emergency_exit'
+  return lot.remainingQuantity > 0 && !isExitInFlight(lot) && stop?.kind !== 'emergency_exit' &&
+    !['splitting', 'exiting', 'working'].includes(stop?.state)
 }
 
-// Lots of a position that can still be exited; positions without lot records count whole contract lots.
 export const exitableLotCount = (position) => {
-  const lots = (groupedLotPositionsBySymbol.value[position.tsym] || []).filter(lot =>
-    (!lot.exchange || lot.exchange === position.exch) && (!lot.productType || lot.productType === position.prd))
-  if (lots.some(lot => lot.remainingQuantity > 0)) return lots.filter(isLotExitable).length
   const lotSize = Number(position.ls)
   const quantity = Math.abs(Number(position.netqty ?? position.netQty ?? 0))
-  return lotSize > 0 ? Math.ceil(quantity / lotSize) : Number(quantity > 0)
+  return Number.isSafeInteger(lotSize) && lotSize > 0 && Number.isSafeInteger(quantity) && quantity > 0
+    ? Math.max(1, Math.floor(quantity / lotSize)) : 0
 }
 
 export const saveLotProtection = async (lotId, patch) => {
@@ -384,10 +405,17 @@ export const exitLotCount = async (position, lots?: number) => {
   }
 }
 
-export const exitSingleLot = async (lot) => {
+export const exitSingleLot = async (lot, requestedLots?: number, lotSize?: number) => {
   if (!isLotExitable(lot) || protectionBusy.value.has(lot.symbol)) return
   protectionBusy.value.add(lot.symbol)
   try {
+    const size = Number(lotSize ?? lot.lotSize)
+    if (requestedLots != null && (!Number.isSafeInteger(requestedLots) || requestedLots <= 0 ||
+        !Number.isSafeInteger(size) || size <= 0 || requestedLots * size > lot.remainingQuantity)) {
+      notify('Select a valid number of open contract lots.')
+      return
+    }
+    const quantityToExit = requestedLots == null ? lot.remainingQuantity : requestedLots * size
     if (!lot.serverOwned) {
       const positions = selectedBroker.value?.brokerName === 'Flattrade'
         ? flatTradePositionBook.value : shoonyaPositionBook.value
@@ -395,17 +423,18 @@ export const exitSingleLot = async (lot) => {
         item.prd === lot.productType)
       const quantity = Number(position?.netqty ?? position?.netQty)
       const sign = lot.side === 'BUY' ? 1 : -1
-      if (!position || quantity * sign <= 0 || Math.abs(quantity) < lot.remainingQuantity) {
+      if (!position || quantity * sign <= 0 || Math.abs(quantity) < quantityToExit) {
         notify('Position changed; refresh before exiting this group.')
         return
       }
       await placeOrderForPosition(sign > 0 ? 'S' : 'B', null, {
-        ...position, netqty: lot.remainingQuantity * sign, netQty: lot.remainingQuantity * sign
+        ...position, netqty: quantityToExit * sign, netQty: quantityToExit * sign
       })
       return
     }
     const ltp = Number(positionLTPs.value[lot.symbol])
-    await exitLot(lot.groupLotIds?.[0] ?? lot.lotId, Number.isFinite(ltp) && ltp > 0 ? ltp : null)
+    await exitLot(lot.groupLotIds?.[0] ?? lot.lotId, Number.isFinite(ltp) && ltp > 0 ? ltp : null,
+      quantityToExit === lot.remainingQuantity ? undefined : requestedLots)
     notify(`${lot.symbol}: lot-group exit acknowledged; fill not confirmed.`)
   } catch (error) {
     notify(error.response?.data?.message || 'Lot exit status uncertain. Check broker status before retrying.')

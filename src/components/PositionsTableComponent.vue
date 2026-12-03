@@ -5,7 +5,7 @@
             <thead>
                 <tr>
                     <th scope="col">Select</th>
-                    <th scope="col">Lot<br>groups</th>
+                    <th scope="col">Lot</th>
                     <th scope="col">Symbol</th>
                     <th scope="col">Qty</th>
                     <th scope="col">Side</th>
@@ -78,13 +78,13 @@
                                 <input v-if="exitableLots(position) > 1" type="number" min="1"
                                     :max="exitableLots(position)" :value="lotsToExit(position)"
                                     class="form-control form-control-sm d-inline-block me-1 py-0 px-1 exit-lots-input"
-                                    :aria-label="'Lot groups to exit for ' + position.tsym" title="Lot groups to exit"
+                                    :aria-label="'Lots to exit for ' + position.tsym" title="Lots to exit"
                                     @change="setLotsToExit(position, $event)" />
                                 <button class="btn btn-outline-danger btn-xs"
-                                    :title="'Exit ' + lotsToExit(position) + ' lot group(s)'"
+                                    :title="'Exit ' + lotsToExit(position) + ' lot(s)'"
                                     :disabled="exitableLots(position) < 1"
                                     @click="$emit('exit-position', position, requestedCount(position))">
-                                    Exit ✖
+                                    Exit
                                 </button>
                             </template>
                         </td>
@@ -96,14 +96,13 @@
                         <td></td>
                         <td class="ps-4">
                             {{ lotLabel(lot, position) }}
-                            <small v-if="lot.entryOrderId" class="d-block text-secondary">{{ lot.entryOrderId }}</small>
                         </td>
                         <td :class="lot.remainingQuantity > 0 ? 'text-success' : 'text-secondary'">{{ lot.remainingQuantity }}</td>
                         <td :class="{ 'text-success': lot.side === 'BUY', 'text-danger': lot.side === 'SELL' }">{{ lot.side }}</td>
                         <td>
-                            <BrokerStopLevel v-if="managed && lot.serverOwned && openGroupStop(lot, position)"
+                            <BrokerStopLevel v-if="managed && lot.serverOwned && groupStopVisible(lot, position)"
                                 :symbol="position.tsym" :lot-id="lot.lotId" :group-id="lot.groupId"
-                                :member-lot-ids="lot.groupLotIds" field="trigger" />
+                                :member-lot-ids="lot.groupLotIds" field="trigger" readonly />
                             <span v-else-if="pendingGroupStop(lot, position)"
                                 class="fw-semibold text-success">
                                 {{ formatPrice(pendingGroupStop(lot, position).trgprc) }}
@@ -113,16 +112,20 @@
                                 @click="$emit('place-stop-order', position, lot.remainingQuantity, lot.groupId)">+</button>
                         </td>
                         <td>
-                            <BrokerStopLevel v-if="managed && lot.serverOwned" :symbol="position.tsym" :lot-id="lot.lotId"
+                            <VirtualStopLevel v-if="managed && lot.serverOwned && lot.remainingQuantity > 0 &&
+                                (lot.virtualStopLoss != null || !anyGroupStop(lot, position) && !pendingGroupStop(lot, position))"
+                                :lot="lot" />
+                            <BrokerStopLevel v-else-if="managed && lot.serverOwned" :symbol="position.tsym" :lot-id="lot.lotId"
                                 :group-id="lot.groupId" :member-lot-ids="lot.groupLotIds" field="trigger" />
-                            <EditableRiskValue v-else-if="lot.remainingQuantity > 0" :value="lot.stopLoss"
-                                @commit="(price) => $emit('edit-lot-stoploss', lot, price)" />
+                            <span v-else-if="lot.remainingQuantity > 0">{{ formatPrice(lot.stopLoss) }}</span>
                             <span v-else>-</span>
                         </td>
                         <td>{{ formatPrice(positionLTPs[position.tsym] ?? position.lp) }}</td>
                         <td>
-                            <EditableRiskValue v-if="lot.remainingQuantity > 0" :value="lot.target" bgClass="bg-success text-white"
-                                @commit="(price) => $emit('edit-lot-target', lot, price)" />
+                            <BrokerStopLevel v-if="managed && lot.serverOwned && lot.remainingQuantity > 0"
+                                :symbol="position.tsym" :lot-id="lot.lotId" :group-id="lot.groupId"
+                                :member-lot-ids="lot.groupLotIds" field="target" />
+                            <span v-else-if="lot.remainingQuantity > 0">{{ formatPrice(lot.target) }}</span>
                             <span v-else>-</span>
                         </td>
                         <td>{{ formatPrice(lot.entryAveragePrice) }}</td>
@@ -131,11 +134,17 @@
                             :title="lot.realizedPnl == null ? 'Lot realized P&L is unavailable' : undefined">{{ formatPrice(lot.realizedPnl) }}</td>
                         <td :class="lot.unrealizedPnl > 0 ? 'text-success' : lot.unrealizedPnl < 0 ? 'text-danger' : null"
                             :title="lot.unrealizedPnl == null ? 'Lot price information is unavailable' : undefined">{{ formatPrice(lot.unrealizedPnl) }}</td>
-                        <td>
+                        <td class="text-nowrap">
+                            <input v-if="isLotExitable(lot) && groupLotCount(lot, position) > 1"
+                                type="number" min="1" :max="groupLotCount(lot, position)"
+                                :value="groupLotsToExit(lot, position)"
+                                class="form-control form-control-sm d-inline-block me-1 py-0 px-1 exit-lots-input"
+                                :aria-label="'Lots to exit for ' + lotLabel(lot, position)"
+                                @change="setGroupLotsToExit(lot, position, $event)" />
                             <button v-if="isLotExitable(lot)"
                                 class="btn btn-outline-danger btn-xs"
-                                @click="$emit('exit-lot', lot)">
-                                Exit Lot
+                                @click="$emit('exit-lot', lot, requestedGroupCount(lot, position), Number(position.ls))">
+                                Exit
                             </button>
                             <small v-else-if="lot.remainingQuantity > 0" class="text-warning">Exiting…</small>
                         </td>
@@ -219,9 +228,9 @@
                             <span :title="lot.unrealizedPnl == null ? 'Lot price information is unavailable' : undefined">U.P&amp;L: {{ formatPrice(lot.unrealizedPnl) }}</span>
                         </div>
                         <div class="d-flex gap-2 mt-2">
-                            <BrokerStopLevel v-if="managed && lot.serverOwned && openGroupStop(lot, position)"
+                            <BrokerStopLevel v-if="managed && lot.serverOwned && groupStopVisible(lot, position)"
                                 :symbol="position.tsym" :lot-id="lot.lotId" :group-id="lot.groupId"
-                                :member-lot-ids="lot.groupLotIds" field="trigger" />
+                                :member-lot-ids="lot.groupLotIds" field="trigger" readonly />
                             <span v-else-if="pendingGroupStop(lot, position)"
                                 class="fw-semibold text-success">
                                 {{ formatPrice(pendingGroupStop(lot, position).trgprc) }}
@@ -230,17 +239,31 @@
                                 :aria-label="'Place SL-LMT for group ' + lot.groupId"
                                 @click="$emit('place-stop-order', position, lot.remainingQuantity, lot.groupId)">SL-LMT +</button>
                             <span>SL:
-                                <EditableRiskValue v-if="lot.remainingQuantity > 0" :value="lot.stopLoss"
-                                    @commit="(price) => $emit('edit-lot-stoploss', lot, price)" />
+                                <VirtualStopLevel v-if="managed && lot.serverOwned && lot.remainingQuantity > 0 &&
+                                    (lot.virtualStopLoss != null || !anyGroupStop(lot, position) && !pendingGroupStop(lot, position))"
+                                    :lot="lot" />
+                                <BrokerStopLevel v-else-if="managed && lot.serverOwned && lot.remainingQuantity > 0"
+                                    :symbol="position.tsym" :lot-id="lot.lotId" :group-id="lot.groupId"
+                                    :member-lot-ids="lot.groupLotIds" field="trigger" />
+                                <span v-else-if="lot.remainingQuantity > 0">{{ formatPrice(lot.stopLoss) }}</span>
                                 <span v-else>-</span>
                             </span>
                             <span>Target:
-                                <EditableRiskValue v-if="lot.remainingQuantity > 0" :value="lot.target" bgClass="bg-success text-white"
-                                    @commit="(price) => $emit('edit-lot-target', lot, price)" />
+                                <BrokerStopLevel v-if="managed && lot.serverOwned && lot.remainingQuantity > 0"
+                                    :symbol="position.tsym" :lot-id="lot.lotId" :group-id="lot.groupId"
+                                    :member-lot-ids="lot.groupLotIds" field="target" />
+                                <span v-else-if="lot.remainingQuantity > 0">{{ formatPrice(lot.target) }}</span>
                                 <span v-else>-</span>
                             </span>
-                            <button v-if="isLotExitable(lot)" class="btn btn-outline-danger btn-xs ms-auto"
-                                @click="$emit('exit-lot', lot)">Exit Lot</button>
+                            <input v-if="isLotExitable(lot) && groupLotCount(lot, position) > 1"
+                                type="number" min="1" :max="groupLotCount(lot, position)"
+                                :value="groupLotsToExit(lot, position)"
+                                class="form-control form-control-sm ms-auto exit-lots-input"
+                                :aria-label="'Lots to exit for ' + lotLabel(lot, position)"
+                                @change="setGroupLotsToExit(lot, position, $event)" />
+                            <button v-if="isLotExitable(lot)" class="btn btn-outline-danger btn-xs"
+                                :class="{ 'ms-auto': groupLotCount(lot, position) <= 1 }"
+                                @click="$emit('exit-lot', lot, requestedGroupCount(lot, position), Number(position.ls))">Exit</button>
                             <small v-else-if="lot.remainingQuantity > 0" class="text-warning ms-auto">Exiting…</small>
                         </div>
                     </div>
@@ -250,11 +273,11 @@
                     <input v-if="exitableLots(position) > 1" type="number" min="1"
                         :max="exitableLots(position)" :value="lotsToExit(position)"
                         class="form-control form-control-sm ms-auto exit-lots-input"
-                        :aria-label="'Lot groups to exit for ' + position.tsym" @change="setLotsToExit(position, $event)" />
+                        :aria-label="'Lots to exit for ' + position.tsym" @change="setLotsToExit(position, $event)" />
                     <button class="btn btn-danger btn-sm" :class="{ 'ms-auto': exitableLots(position) <= 1 }"
                         :disabled="exitableLots(position) < 1"
                         @click="$emit('exit-position', position, requestedCount(position))">
-                        Exit ✖
+                        Exit
                     </button>
                 </div>
             </div>
@@ -304,8 +327,8 @@ import { formatTradingSymbol, formatPrice } from '@/composables/useFormatters';
 // Global State
 import { flatOrderBook, shoonyaOrderBook, positionLTPs, selectedBroker as brokerAccount,
     pendingManualStopGroups, manualStopOrderGroupKey } from '@/stores/globalStore'
-import EditableRiskValue from './EditableRiskValue.vue'
 import BrokerStopLevel from './BrokerStopLevel.vue'
+import VirtualStopLevel from './VirtualStopLevel.vue'
 import { usesServerManagedAccount } from '@/config/profile'
 const managed = computed(() => usesServerManagedAccount && props.selectedBroker.brokerName === 'Flattrade')
 import { groupedLotPositionsBySymbol, exitableLotCount, isLotExitable } from '@/composables/useLotPositions'
@@ -371,15 +394,41 @@ const setLotsToExit = (position, event) => {
     requestedLots[position.tsym] = Number(event.target.value)
     event.target.value = String(lotsToExit(position))
 }
+const requestedGroupLots = reactive<Record<string, number>>({})
+const groupKey = (lot, position) => `${position.exch}:${position.prd}:${position.tsym}:${lot.groupId}`
+const groupLotCount = (lot, position) => {
+    const size = Number(position.ls)
+    const quantity = Number(lot.remainingQuantity)
+    return Number.isSafeInteger(size) && size > 0 && Number.isSafeInteger(quantity) &&
+        quantity > 0 && quantity % size === 0 ? quantity / size : 0
+}
+const groupLotsToExit = (lot, position) => {
+    const max = groupLotCount(lot, position)
+    const value = Number(requestedGroupLots[groupKey(lot, position)] ?? max)
+    return Math.min(Math.max(1, Number.isFinite(value) ? Math.floor(value) : max), max)
+}
+const requestedGroupCount = (lot, position) => {
+    const max = groupLotCount(lot, position)
+    const key = groupKey(lot, position)
+    return max > 0 && requestedGroupLots[key] != null && groupLotsToExit(lot, position) < max
+        ? groupLotsToExit(lot, position) : undefined
+}
+const setGroupLotsToExit = (lot, position, event) => {
+    requestedGroupLots[groupKey(lot, position)] = Number(event.target.value)
+    event.target.value = String(groupLotsToExit(lot, position))
+}
 
 const lotPositionsFor = (position) => (groupedLotPositionsBySymbol.value[position.tsym] || []).filter(lot =>
     (!lot.exchange || lot.exchange === position.exch) && (!lot.productType || lot.productType === position.prd))
-const openGroupStop = (lot, position) => {
+const anyGroupStop = (lot, position) => {
     if (!lot?.groupId) return null
     const members = new Set(lot.groupLotIds || [])
-    const row = stopForGroup(position.tsym, lot.groupId) ||
+    return stopForGroup(position.tsym, lot.groupId) ||
         stopsFor(position.tsym).find(item => members.has(item.lotId))
-    return row?.state === 'armed' && row.orderId ? row : null
+}
+const groupStopVisible = (lot, position) => {
+    const row = anyGroupStop(lot, position)
+    return row?.kind === 'emergency_exit' || row?.state === 'armed' && row.orderId ? row : null
 }
 const pendingGroupStop = (lot, position) => {
     if (!lot?.groupId) return null

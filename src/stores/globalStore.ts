@@ -236,7 +236,7 @@ const scheduleNotification = () => {
     queuedNotificationBatch = false
     return
   }
-  const duration = queuedNotificationBatch ? 2000 : 10000
+  const duration = queuedNotificationBatch ? 2000 : 5000
   notificationTimer = setTimeout(() => {
     notificationQueue.value = notificationQueue.value.slice(1)
     notificationShownAt = Date.now()
@@ -258,7 +258,7 @@ export const clearNotifications = () => {
 const showNotification = (message: string) => {
   if (!message) return
   notificationHistory.value = [message, ...notificationHistory.value.filter(item => item !== message)]
-  if (!notificationQueue.value.length || brokerMessage.value === message) notificationShownAt = Date.now()
+  if (!notificationQueue.value.length) notificationShownAt = Date.now()
   if (!notificationQueue.value.includes(message)) notificationQueue.value = [...notificationQueue.value, message]
   if (notificationQueue.value.length > 1) queuedNotificationBatch = true
   scheduleNotification()

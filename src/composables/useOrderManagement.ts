@@ -53,7 +53,6 @@ import {
 } from '@/composables/usePositionManagement'
 
 import { requiresManagedExit, protectionBusy } from '@/stores/brokerProtection'
-import { groupedLotPositionsBySymbol } from './useLotPositions'
 import type { SymbolStrike } from '@/types/domain'
 
 const getCurrentLTP = (optionType) => {
@@ -502,16 +501,11 @@ export const closePositionLots = async (position, lots?: number) => {
   protectionBusy.value.add(symbol)
   try {
     const lotSize = Number(position.ls)
-    const groups = (groupedLotPositionsBySymbol.value[symbol] ?? []).filter(group =>
-      group.remainingQuantity > 0 && !group.legacy &&
-      (!group.exchange || group.exchange === position.exch) && (!group.productType || group.productType === position.prd))
     if (lots != null && (!Number.isSafeInteger(lots) || lots <= 0 ||
-        (groups.length && lots > groups.length))) {
-      throw new Error('Select a valid number of open lot groups to exit')
+        !Number.isSafeInteger(lotSize) || lotSize <= 0 || lots * lotSize > Math.abs(netqty))) {
+      throw new Error('Select a valid number of open contract lots to exit')
     }
-    const requestedQuantity = lots != null && groups.length
-      ? groups.slice(0, lots).reduce((total, group) => total + Number(group.remainingQuantity), 0)
-      : lots != null && lotSize > 0 ? lots * lotSize : Math.abs(netqty)
+    const requestedQuantity = lots != null ? lots * lotSize : Math.abs(netqty)
     const quantity = Math.min(Math.abs(netqty), requestedQuantity)
     const qty = String(Math.sign(netqty) * quantity)
     return await placeOrderForPosition(netqty > 0 ? 'S' : 'B', symbol.includes('C') ? 'CALL' : 'PUT',

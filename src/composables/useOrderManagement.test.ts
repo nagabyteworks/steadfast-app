@@ -178,7 +178,7 @@ it('blocks duplicate position-exit clicks while a submission is in flight and su
   expect(toastMessage.value).toMatch(/uncertain.*before retrying/)
 })
 
-it('preserves group-count quantity when a position exit selects one multi-lot group', async () => {
+it('exits one contract lot rather than an entire multi-lot group', async () => {
   const position = { tsym: 'NIFTYCE', netqty: '225', prd: 'M', exch: 'NFO', ls: '75' }
   flatTradePositionBook.value = [position]
   positionLTPs.value = { NIFTYCE: 100 }
@@ -189,7 +189,7 @@ it('preserves group-count quantity when a position exit selects one multi-lot gr
   ]
   const post = vi.spyOn(axios, 'post').mockResolvedValue({ data: { stat: 'Ok', norenordno: 'exit-1' } })
   expect(await closePositionLots(position, 1)).toBe(true)
-  expect(post.mock.calls[0][1]).toContain('qty=150')
+  expect(post.mock.calls[0][1]).toContain('qty=75')
 })
 
 it('treats a broker cancellation rejection as a failure even with HTTP 200', async () => {

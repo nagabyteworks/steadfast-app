@@ -2,7 +2,8 @@
   <AppNavigationComponent />
   <!-- Brokers, Broker Status, Total Funds, Utilized Margin & Today's Date -->
   <BrokerComponent v-model:selectedBrokerName="selectedBrokerName" :availableBrokers="availableBrokers"
-    :brokerStatus="brokerStatus" :availableBalance="availableBalance" :usedAmount="usedAmount" />
+    :brokerStatus="brokerStatus" :availableBalance="availableBalance" :usedAmount="usedAmount"
+    :projectedAvailable="projectedAvailable" />
 
   <!-- Place Order Form -->
   <section class="row my-3">
@@ -107,7 +108,7 @@
         </div>
 
         <!-- Trading Symbols & Strikes -->
-        <div class="row align-items-center justify-content-between">
+        <div class="row align-items-center justify-content-between mt-3">
           <!-- Call Strike Selection -->
           <div class="col-6 col-md-4 col-lg-4">
             <!-- Call Strike Details -->
@@ -409,10 +410,9 @@
     </form>
   </section>
 
-  <section class="row mx-0 my-2 py-2 bg-color rounded broker-message"
-    role="status" aria-live="polite">
-    <div class="col-12 text-break">{{ brokerMessage || '' }}</div>
-  </section>
+  <div v-if="brokerMessage" class="broker-toast shadow rounded p-3" role="status" aria-live="polite">
+    {{ brokerMessage }}
+  </div>
   <PnlComponent :stickyMTM="stickyMTM" :totalCapitalPercentage="totalCapitalPercentage"
     :totalBuyValue="totalBuyValue" :totalSellValue="totalSellValue"
     :totalNetQty="totalNetQty" :totalTax="totalTax" :otherTradingCharges="otherTradingCharges"
@@ -423,23 +423,23 @@
     <div class="col-12">
       <div class="row my-2">
         <nav class="col-12 col-xl-4 order-2 order-xl-1">
-          <ul class="navbar-nav d-flex flex-row">
+          <ul class="nav nav-tabs flex-nowrap" role="tablist">
             <li class="nav-item">
-              <a href="#" class="nav-link" :class="{ 'active-route': activeTab === 'positions' }"
+              <a href="#" role="tab" :aria-selected="activeTab === 'positions'" class="nav-link" :class="{ active: activeTab === 'positions' }"
                 @click.prevent="setActiveTab('positions')">
                 <font-awesome-icon icon="hard-drive" class="nav-icon text-success" />
                 <span class="ms-2">Positions</span>
               </a>
             </li>
             <li class="nav-item">
-              <a href="#" class="nav-link" :class="{ 'active-route': activeTab === 'trades' }"
+              <a href="#" role="tab" :aria-selected="activeTab === 'trades'" class="nav-link" :class="{ active: activeTab === 'trades' }"
                 @click.prevent="setActiveTab('trades')">
                 <font-awesome-icon icon="up-down" class="nav-icon text-primary" />
                 <span class="ms-2">Trades</span>
               </a>
             </li>
             <li class="nav-item">
-              <a href="#" class="nav-link" :class="{ 'active-route': activeTab === 'pending' }"
+              <a href="#" role="tab" :aria-selected="activeTab === 'pending'" class="nav-link" :class="{ active: activeTab === 'pending' }"
                 @click.prevent="setActiveTab('pending')">
                 <span class="ms-2">Pending Orders</span>
               </a>
@@ -767,7 +767,7 @@ import {
 
 // PnL Calculations Composables
 import {
-  netPnl, availableBalance, totalProfit, usedAmount,
+  netPnl, availableBalance, totalProfit, usedAmount, projectedAvailable,
   totalNetQty,
   totalBuyValue,
   totalSellValue,
@@ -1015,6 +1015,16 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.broker-toast {
+  position: fixed;
+  top: 1rem;
+  right: 1rem;
+  z-index: 1100;
+  max-width: min(24rem, 90vw);
+  background: var(--bs-body-bg);
+  color: var(--bs-body-color);
+  border: 1px solid var(--bs-border-color);
+}
 .trade-controls {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));

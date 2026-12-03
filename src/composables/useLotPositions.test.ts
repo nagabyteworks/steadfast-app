@@ -45,7 +45,7 @@ it('groups contract lots by entry order and exits at group granularity', () => {
   expect(group.lotCount).toBe(2)
   expect(group.quantity).toBe(150)
   expect(group.remainingQuantity).toBe(150)
-  expect(exitableLotCount(position)).toBe(1)
+  expect(exitableLotCount(position)).toBe(2)
 })
 
 it('shows a closed lot for at most one minute', () => {
@@ -188,7 +188,7 @@ it('keeps same-symbol product allocations separate without overwriting a parent 
   ]
   expect(groupedLotPositionsBySymbol.value[position.tsym].map(group =>
     [group.productType, group.side, group.remainingQuantity])).toEqual([['M', 'BUY', 150], ['I', 'SELL', 75]])
-  expect(exitableLotCount(position)).toBe(1)
+  expect(exitableLotCount(position)).toBe(2)
   expect(exitableLotCount(short)).toBe(1)
 })
 
@@ -199,7 +199,19 @@ it('exits an unowned display group with its actual remaining quantity, not a syn
     lotId: 'synthetic', symbol: position.tsym, exchange: 'NFO', productType: 'M',
     side: 'BUY', remainingQuantity: 150, serverOwned: false
   })
+
   expect(placeOrderForPosition).toHaveBeenCalledWith('S', null,
     expect.objectContaining({ netqty: 150, netQty: 150, tsym: position.tsym }))
   expect(exitLot).not.toHaveBeenCalled()
+})
+
+it('exits only the selected quantity of an unowned group', async () => {
+  selectedBroker.value = { brokerName: 'Flattrade' }
+  flatTradePositionBook.value = [{ ...position, netqty: '225' }]
+  await exitSingleLot({
+    lotId: 'synthetic', symbol: position.tsym, exchange: 'NFO', productType: 'M',
+    side: 'BUY', remainingQuantity: 150, serverOwned: false
+  }, 1, 75)
+  expect(placeOrderForPosition).toHaveBeenCalledWith('S', null,
+    expect.objectContaining({ netqty: 75, netQty: 75 }))
 })

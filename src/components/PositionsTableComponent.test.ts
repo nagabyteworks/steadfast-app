@@ -68,6 +68,13 @@ it('shows the SL-LMT action between Side and SL without client trailing controls
   expect(wrapper.text()).toContain('90')
   expect(wrapper.text()).toContain('120')
   expect(wrapper.text()).not.toContain('SL-LMT:')
+  const cells = wrapper.find('.lot-position-row').findAll('td')
+  expect(cells[6].text()).toContain('90.00')
+  expect(cells[8].text()).toContain('120.00')
+  expect(cells[6].find('input').exists()).toBe(false)
+  expect(cells[8].find('input').exists()).toBe(false)
+  expect(cells[6].find('[aria-label*="Delete"]').exists()).toBe(false)
+  expect(cells[2].text()).not.toContain('ENTRY-1')
 })
 
 it('shows saved SL and target levels read-only while broker confirmation is unresolved', () => {
@@ -87,6 +94,7 @@ it('shows saved SL and target levels read-only while broker confirmation is unre
 it('shows virtual SL and target without broker status or fallback text', () => {
   setupGroupedPosition()
   brokerStops.value = []
+  brokerLots.value = brokerLots.value.map(lot => ({ ...lot, virtualStopLoss: 90 }))
   const wrapper = mountTable()
   const groupRow = wrapper.find('.lot-position-row')
 
@@ -125,15 +133,43 @@ it('changes the grouped broker trigger in one-rupee increments', async () => {
   })
 })
 
-it('counts and exits entry-order groups rather than contract lots', async () => {
+it('accumulates quick target adjustments before submitting', async () => {
+  setupGroupedPosition()
+  const wrapper = mountTable()
+  const groupRow = wrapper.find('.lot-position-row')
+  const increase = groupRow.find('button[aria-label="Increase target by Rs 1"]')
+  await increase.trigger('click')
+  await increase.trigger('click')
+  expect(groupRow.findAll('td')[8].text()).toContain('122.00')
+  await vi.waitFor(() => {
+    expect(protectionMocks.changeBrokerLevel).toHaveBeenCalledWith(
+      'NIFTYCE', 'L1', 'target', 122, 'ENTRY-1'
+    )
+  })
+  wrapper.unmount()
+})
+
+it('counts and exits contract lots even when they belong to one group', async () => {
   setupGroupedPosition()
   const wrapper = mountTable()
 
-  expect(wrapper.findAll('.exit-lots-input')).toHaveLength(0)
-  await wrapper.find('tbody button[title="Exit 1 lot group(s)"]').trigger('click')
-  const [emittedPosition, requestedGroups] = wrapper.emitted('exit-position')?.[0] ?? []
+  expect((wrapper.find('tbody .exit-lots-input').element as HTMLInputElement).value).toBe('2')
+  await wrapper.find('tbody .exit-lots-input').setValue('1')
+  await wrapper.find('tbody button[title="Exit 1 lot(s)"]').trigger('click')
+  const [emittedPosition, requestedLots] = wrapper.emitted('exit-position')?.[0] ?? []
   expect(emittedPosition).toMatchObject({ tsym: position.tsym })
-  expect(requestedGroups).toBeUndefined()
+  expect(requestedLots).toBe(1)
+})
+
+it('allows selecting a contract-lot quantity within a group', async () => {
+  setupGroupedPosition()
+  const wrapper = mountTable()
+  const row = wrapper.find('.lot-position-row')
+  const input = row.find('.exit-lots-input')
+  expect((input.element as HTMLInputElement).value).toBe('2')
+  await input.setValue('1')
+  await row.find('button.btn-outline-danger').trigger('click')
+  expect(wrapper.emitted('exit-lot')?.[0]).toEqual([expect.objectContaining({ groupId: 'ENTRY-1' }), 1, 75])
 })
 
 it('keeps broker position P&L independent of expired or incomplete lot groups', () => {
@@ -189,7 +225,7 @@ it('uses parent fallback for stale ledger quantities and then shows reconciled e
   expect(wrapper.findAll('.lot-position-row')).toHaveLength(3)
   expect(wrapper.text()).toContain('Group 3 · 1 lot(s)')
   expect(wrapper.text()).not.toContain('Lot groups need reconciliation; check broker')
-  expect(wrapper.text()).toContain('Check broker')
+  expect(wrapper.text()).not.toContain('Check broker')
 })
 
 it('shows a carry-forward group without claiming managed ownership when the server ledger is empty', () => {
