@@ -107,9 +107,11 @@ it('changes the grouped broker trigger in one-rupee increments', async () => {
 
   await wrapper.find('button[aria-label="Increase trigger by Rs 1"]').trigger('click')
 
-  expect(protectionMocks.changeBrokerLevel).toHaveBeenCalledWith(
-    'NIFTYCE', 'L1', 'trigger', 91, 'ENTRY-1'
-  )
+  await vi.waitFor(() => {
+    expect(protectionMocks.changeBrokerLevel).toHaveBeenCalledWith(
+      'NIFTYCE', 'L1', 'trigger', 91, 'ENTRY-1'
+    )
+  })
 })
 
 it('counts and exits entry-order groups rather than contract lots', async () => {
@@ -205,14 +207,13 @@ it('shows the remaining two of five lots after a chronological partial close', (
   expect(wrapper.find('.lot-position-row').classes()).toContain('closed-position')
 })
 
-it('offers position and group SL-LMT actions without requiring confirmed protection', async () => {
+it('offers only group SL-LMT actions and hides parent SL-LMT actions', async () => {
   setupGroupedPosition()
   brokerStops.value = []
   const wrapper = mountTable()
-  await wrapper.find('tbody button[aria-label="Place SL-LMT for NIFTYCE"]').trigger('click')
-  expect(wrapper.emitted('place-stop-order')?.[0]).toEqual([expect.objectContaining({ tsym: 'NIFTYCE' })])
   await wrapper.find('tbody button[aria-label="Place SL-LMT for group ENTRY-1"]').trigger('click')
-  expect(wrapper.emitted('place-stop-order')?.[1]).toEqual([expect.objectContaining({ tsym: 'NIFTYCE' }), 150])
+  expect(wrapper.emitted('place-stop-order')?.[0]).toEqual([expect.objectContaining({ tsym: 'NIFTYCE' }), 150])
+  expect(wrapper.find('tbody button[aria-label="Place SL-LMT for NIFTYCE"]').exists()).toBe(false)
   flatTradePositionBook.value = [{ ...position, netqty: '0' }]
   const closed = mount(PositionsTableComponent, {
     props: { selectedBroker: { brokerName: 'Flattrade' }, positions: [{ ...position, netqty: '0' }] }

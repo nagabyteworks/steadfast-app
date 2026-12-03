@@ -7,7 +7,7 @@
       @click="changeBy(-1)">−</button>
     <EditableRiskValue :value="value" :bg-class="field === 'target' ? 'bg-success text-white' : 'bg-danger text-white'"
       :title="field === 'trigger' ? 'Edit the broker SL-LMT trigger; the limit is offset by Rs 1' : 'Edit the server virtual target'"
-      @commit="price => changeBrokerLevel(symbol, lotId ?? null, field, price, groupId)">
+      @commit="price => debouncedChange(price)">
       {{ mixed ? 'Mixed' : value ?? 'Set' }}
     </EditableRiskValue>
     <button class="btn btn-outline-secondary btn-xs" :aria-label="`Increase ${field} by Rs 1`"
@@ -22,7 +22,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onUnmounted } from 'vue'
+import { debounce } from 'lodash'
 import { protectionBusy, stopFor, stopForGroup, stopsFor } from '@/stores/brokerProtection'
 import { openBrokerLots } from '@/composables/useBrokerProtection'
 import { riskSyncAvailable } from '@/stores/globalStore'
@@ -54,9 +55,16 @@ const value = computed(() => {
 const statusMessage = computed(() =>
   row.value?.message || `Broker SL-LMT ${row.value?.state}; awaiting confirmation`)
 const editable = computed(() => confirmed.value || !rows.value.length && value.value != null)
+const scheduleChange = debounce((price: number) => {
+  void changeBrokerLevel(props.symbol, props.lotId ?? null, props.field, price, props.groupId)
+}, 300)
+const debouncedChange = (price: number | null) => {
+  if (price == null) return
+  scheduleChange(price)
+}
+onUnmounted(() => scheduleChange.cancel())
 const changeBy = (delta: number) => {
   if (value.value == null) return
-  void changeBrokerLevel(props.symbol, props.lotId ?? null, props.field,
-    Number((Number(value.value) + delta).toFixed(2)), props.groupId)
+  scheduleChange(Number((Number(value.value) + delta).toFixed(2)))
 }
 </script>

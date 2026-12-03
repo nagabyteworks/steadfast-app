@@ -44,8 +44,10 @@ import {
   putLowPrice,
   putClosePrice,
   flatTradePositionBook,
-  shoonyaPositionBook
+  shoonyaPositionBook,
+  riskRules
 } from '@/stores/globalStore'
+import { brokerLots } from '@/composables/useLotPositions'
 
 import { brokerStatus } from '@/composables/useBrokerFunctions'
 
@@ -255,6 +257,36 @@ export const connectWebSocket = () => {
 export const handleWebSocketMessage = (event) => {
   try {
     const data = JSON.parse(event.data)
+    if (data.type === 'risk_progress') {
+      if (Array.isArray(data.rules)) {
+        const nextRules = { ...riskRules.value }
+        for (const rule of data.rules) {
+          if (!rule?.tsym) continue
+          const existing = nextRules[rule.tsym]
+          if (!existing) continue
+          if (Number.isFinite(rule.slPrice)) nextRules[rule.tsym] = {
+            ...existing, slPrice: Number(rule.slPrice), rev: rule.rev ?? existing.rev
+          }
+          if (rule.targetPrice != null && Number.isFinite(rule.targetPrice)) {
+            nextRules[rule.tsym] = { ...nextRules[rule.tsym], targetPrice: Number(rule.targetPrice) }
+          }
+        }
+        riskRules.value = nextRules
+      }
+      if (Array.isArray(data.lots)) {
+        brokerLots.value = brokerLots.value.map(lot => {
+          const progress = data.lots.find(item => item.lotId === lot.lotId)
+          if (!progress) return lot
+          return {
+            ...lot,
+            ...(Number.isFinite(progress.slPrice) ? { stopLoss: Number(progress.slPrice) } : {}),
+            ...(progress.targetPrice != null && Number.isFinite(progress.targetPrice)
+              ? { target: Number(progress.targetPrice) } : {})
+          }
+        })
+      }
+      return
+    }
     if (data.type === 'stream_health' && data.status && typeof data.status === 'object') {
       brokerStreamHealth.value = data.status
       const lastTickAt = Date.parse(data.status.lastTickAt)

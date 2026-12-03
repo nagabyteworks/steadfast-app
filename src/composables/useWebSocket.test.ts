@@ -10,8 +10,10 @@ import {
   wsConnectionState,
   reconnectAttempts,
   reconnectTimeout, sensexPrice, latestCallLTP, lastMarketDataAt,
-  positionSecurityIds, flatTradePositionBook, positionLTPs, positionLTPUpdatedAt
+  positionSecurityIds, flatTradePositionBook, positionLTPs, positionLTPUpdatedAt,
+  riskRules
 } from '@/stores/globalStore'
+import { brokerLots } from '@/composables/useLotPositions'
 import { brokerStatus } from '@/composables/useBrokerFunctions'
 import { connectWebSocket, disconnectWebSocket, handleWebSocketMessage } from './useWebSocket'
 
@@ -174,6 +176,18 @@ describe('broker WebSocket lifecycle', () => {
     expect(lastMarketDataAt.value).toBe(1000)
     handleWebSocketMessage({ data: JSON.stringify({ e: 'BSE', tk: '1', lp: '85010', quoteAt: 0 }) })
     expect(lastMarketDataAt.value).toBe(1000)
+  })
+
+  it('applies runtime websocket SL and target progress to symbol and lot stores', () => {
+    riskRules.value = { NIFTYCE: { tsym: 'NIFTYCE', rev: 3, slPrice: 90, targetPrice: 120, mode: 'target_trail' } }
+    brokerLots.value = [{ lotId: 'L1', symbol: 'NIFTYCE', stopLoss: 90, target: 120 }]
+    handleWebSocketMessage({ data: JSON.stringify({
+      type: 'risk_progress',
+      rules: [{ tsym: 'NIFTYCE', rev: 4, slPrice: 120, targetPrice: 125 }],
+      lots: [{ lotId: 'L1', rev: 4, slPrice: 120, targetPrice: 125 }]
+    }) })
+    expect(riskRules.value.NIFTYCE).toMatchObject({ slPrice: 120, targetPrice: 125, rev: 4 })
+    expect(brokerLots.value[0]).toMatchObject({ stopLoss: 120, target: 125 })
   })
 
   it('matches position exchange as well as numeric token and preserves replay timestamps', () => {

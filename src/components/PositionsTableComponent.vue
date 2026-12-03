@@ -51,11 +51,7 @@
                         </td>
                         <td :class="{ 'text-success': Number(position.netqty) > 0, 'text-danger': Number(position.netqty) < 0 }">
                             {{ Number(position.netqty) > 0 ? 'BUY' : Number(position.netqty) < 0 ? 'SELL' : '-' }} </td>
-                        <td>
-                            <button v-if="hasOpenQuantity(position)" type="button" class="btn btn-outline-success btn-xs"
-                                :aria-label="'Place SL-LMT for ' + position.tsym"
-                                @click="$emit('place-stop-order', position)">+</button>
-                        </td>
+                        <td>-</td>
                         <td>-</td>
                         <td style="width: 80px;"
                             :class="{ 'text-success': parseFloat(String(positionLTPs[position.tsym])) > parseFloat(String(position.totbuyavgprc)), 'text-danger': parseFloat(String(positionLTPs[position.tsym])) < parseFloat(String(position.totbuyavgprc)) }">
@@ -171,9 +167,6 @@
                 <div class="d-flex justify-content-between align-items-center mb-2">
                     <div>
                         <small>Qty: {{ position.netqty }}</small>
-                        <button v-if="hasOpenQuantity(position)" type="button" class="btn btn-outline-success btn-xs ms-2"
-                            :aria-label="'Place SL-LMT for ' + position.tsym"
-                            @click="$emit('place-stop-order', position)">SL-LMT +</button>
                         <button v-if="position.netqty != 0" type="button" class="btn btn-outline-secondary btn-xs ms-2"
                             :aria-label="expandedSymbols.has(position.tsym) ? 'Hide lot groups' : 'Show lot groups'"
                             :aria-expanded="expandedSymbols.has(position.tsym)" @click="toggleGroups(position.tsym)">
