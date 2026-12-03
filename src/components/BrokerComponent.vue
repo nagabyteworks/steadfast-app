@@ -21,11 +21,11 @@
                     maximumFractionDigits: 2
                 }) : 'N/A' }}</span>
             </span>
-            <span title="Estimate: broker margin used plus the cost of open long options">
-                <small class="text-muted">Used</small>
+            <span :title="usedAmountIsEstimated ? 'Estimate: cost of open long options only; short-position margin is not included' : 'Broker-reported margin used'">
+                <small class="text-muted">{{ usedAmountIsEstimated ? 'Used (est.)' : 'Used' }}</small>
                 <span class="ms-1 fw-bold">{{ usedAmount == null ? 'N/A' : '₹' + usedAmount.toLocaleString('en-IN', { maximumFractionDigits: 2 }) }}</span>
             </span>
-            <span class="ms-3" title="Estimated next-day balance: Funds + Used + net P&amp;L; actual broker settlement can differ">
+            <span class="ms-3" title="Estimate: Funds + net P&amp;L; actual broker balance can differ">
                 <small class="text-muted">Available (est.)</small>
                 <span class="ms-1 fw-bold">{{ projectedAvailable == null ? 'N/A' : '₹' + projectedAvailable.toLocaleString('en-IN', { maximumFractionDigits: 2 }) }}</span>
             </span>
@@ -46,6 +46,7 @@ const props = defineProps<{
     brokerStatus?: string;
     availableBalance?: number | null;
     usedAmount?: number | null;
+    usedAmountIsEstimated?: boolean;
     projectedAvailable?: number | null;
 }>();
 

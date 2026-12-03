@@ -59,7 +59,7 @@
                             <span v-else>-</span>
                         </td>
                         <td>-</td>
-                        <td style="width: 80px;"
+                        <td class="text-nowrap"
                             :class="{ 'text-success': parseFloat(String(positionLTPs[position.tsym])) > parseFloat(String(position.totbuyavgprc)), 'text-danger': parseFloat(String(positionLTPs[position.tsym])) < parseFloat(String(position.totbuyavgprc)) }">
                             {{ formatPrice(positionLTPs[position.tsym] ?? position.lp) }}
                         </td>
@@ -73,8 +73,8 @@
                             :class="position.calculatedUrmtom > 0 ? 'text-success' : position.calculatedUrmtom < 0 ? 'text-danger' : null">
                             {{ position.calculatedUrmtom != null ? formatPrice(position.calculatedUrmtom) : '-' }}
                         </td>
-                        <td style="white-space: nowrap;">
-                            <template v-if="position.netqty != 0">
+                        <td class="text-nowrap">
+                            <div v-if="position.netqty != 0" class="d-flex justify-content-end align-items-center">
                                 <input v-if="exitableLots(position) > 1" type="number" min="1"
                                     :max="exitableLots(position)" :value="lotsToExit(position)"
                                     class="form-control form-control-sm d-inline-block me-1 py-0 px-1 exit-lots-input"
@@ -86,7 +86,7 @@
                                     @click="$emit('exit-position', position, requestedCount(position))">
                                     Exit
                                 </button>
-                            </template>
+                            </div>
                         </td>
                     </tr>
                     <tr v-for="lot in (expandedSymbols.has(position.tsym) ? lotPositionsFor(position) : [])"
@@ -117,7 +117,7 @@
                             <span v-else-if="lot.remainingQuantity > 0">{{ formatPrice(lot.stopLoss) }}</span>
                             <span v-else>-</span>
                         </td>
-                        <td>{{ formatPrice(positionLTPs[position.tsym] ?? position.lp) }}</td>
+                        <td class="text-nowrap">{{ formatPrice(positionLTPs[position.tsym] ?? position.lp) }}</td>
                         <td>
                             <VirtualStopLevel v-if="managed && lot.serverOwned && lot.remainingQuantity > 0"
                                 :lot="lot" :ltp="positionLTPs[position.tsym] ?? position.lp" level="target" />
@@ -131,6 +131,7 @@
                         <td :class="lot.unrealizedPnl > 0 ? 'text-success' : lot.unrealizedPnl < 0 ? 'text-danger' : null"
                             :title="lot.unrealizedPnl == null ? 'Lot price information is unavailable' : undefined">{{ formatPrice(lot.unrealizedPnl) }}</td>
                         <td class="text-nowrap">
+                            <div class="d-flex justify-content-end align-items-center">
                             <input v-if="isLotExitable(lot) && groupLotCount(lot, position) > 1"
                                 type="number" min="1" :max="groupLotCount(lot, position)"
                                 :value="groupLotsToExit(lot, position)"
@@ -143,6 +144,7 @@
                                 Exit
                             </button>
                             <small v-else-if="lot.remainingQuantity > 0" class="text-warning">Exiting…</small>
+                            </div>
                         </td>
                     </tr>
                     </template>
@@ -161,8 +163,8 @@
         <div v-if="sortedPositions.length > 0" class="list-group">
             <div v-for="position in sortedPositions" :key="`${position.exch}:${position.prd}:${position.tsym}`" class="list-group-item bg-color"
                 :class="{ 'closed-position': Number(position.netqty ?? position.netQty) === 0 }">
-                <div class="d-flex justify-content-between align-items-center mb-2">
-                    <div>
+                <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                    <div class="mobile-position-title">
                         <strong>{{ formatTradingSymbol(position.tsym) }}</strong>
                         <small v-if="lotsMismatch(position)" class="d-block text-warning">Lot groups need reconciliation; check broker</small>
                         <span :class="[
@@ -180,14 +182,14 @@
                         </span>
                     </div>
                 </div>
-                <div class="d-flex justify-content-between align-items-center mb-2">
-                    <div>
+                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                    <div class="d-flex align-items-center flex-wrap gap-2">
                         <small>Qty: {{ position.netqty }}</small>
                         <button v-if="hasOpenQuantity(position)" type="button"
-                            class="btn btn-outline-success btn-xs ms-2"
+                            class="btn btn-outline-success btn-xs text-nowrap"
                             :aria-label="'Place parent SL-LMT for ' + position.tsym"
                             @click="$emit('place-stop-order', position)">SL-LMT +</button>
-                        <button v-if="position.netqty != 0" type="button" class="btn btn-outline-secondary btn-xs ms-2"
+                        <button v-if="position.netqty != 0" type="button" class="btn btn-outline-secondary btn-xs text-nowrap"
                             :aria-label="expandedSymbols.has(position.tsym) ? 'Hide lot groups' : 'Show lot groups'"
                             :aria-expanded="expandedSymbols.has(position.tsym)" @click="toggleGroups(position.tsym)">
                             {{ expandedSymbols.has(position.tsym) ? 'Hide groups' : 'Show groups' }}
@@ -216,14 +218,30 @@
                                 Qty {{ lot.remainingQuantity }}
                             </span>
                         </div>
-                        <div class="d-flex flex-wrap gap-2 small text-muted mt-1">
+                        <div class="mobile-lot-details small text-muted mt-1">
                             <span>Side: {{ lot.side }}</span>
                             <span>B.Avg: {{ formatPrice(lot.entryAveragePrice) }}</span>
                             <span>S.Avg: {{ formatPrice(lot.exitAveragePrice) }}</span>
                             <span :title="lot.realizedPnl == null ? 'Lot realized P&L is unavailable' : undefined">R.P&amp;L: {{ formatPrice(lot.realizedPnl) }}</span>
                             <span :title="lot.unrealizedPnl == null ? 'Lot price information is unavailable' : undefined">U.P&amp;L: {{ formatPrice(lot.unrealizedPnl) }}</span>
                         </div>
-                        <div class="d-flex gap-2 mt-2">
+                        <div class="mobile-levels mt-2">
+                            <span class="mobile-level-label">SL:</span>
+                            <span>
+                                <VirtualStopLevel v-if="managed && lot.serverOwned && lot.remainingQuantity > 0"
+                                    :lot="lot" :ltp="positionLTPs[position.tsym] ?? position.lp" />
+                                <span v-else-if="lot.remainingQuantity > 0">{{ formatPrice(lot.stopLoss) }}</span>
+                                <span v-else>-</span>
+                            </span>
+                            <span class="mobile-level-label">Target:</span>
+                            <span>
+                                <VirtualStopLevel v-if="managed && lot.serverOwned && lot.remainingQuantity > 0"
+                                    :lot="lot" :ltp="positionLTPs[position.tsym] ?? position.lp" level="target" />
+                                <span v-else-if="lot.remainingQuantity > 0">{{ formatPrice(lot.target) }}</span>
+                                <span v-else>-</span>
+                            </span>
+                        </div>
+                        <div class="d-flex align-items-center gap-2 mt-2">
                             <BrokerStopLevel v-if="managed && lot.serverOwned && groupStopVisible(lot, position)"
                                 :symbol="position.tsym" :lot-id="lot.lotId" :group-id="lot.groupId"
                                 :member-lot-ids="lot.groupLotIds" field="trigger" readonly />
@@ -231,21 +249,9 @@
                                 class="fw-semibold text-success">
                                 {{ formatPrice(pendingGroupStop(lot, position).trgprc) }}
                             </span>
-                            <button v-else-if="lot.remainingQuantity > 0" type="button" class="btn btn-outline-success btn-xs"
+                            <button v-else-if="lot.remainingQuantity > 0" type="button" class="btn btn-outline-success btn-xs text-nowrap"
                                 :aria-label="'Place SL-LMT for group ' + lot.groupId"
                                 @click="$emit('place-stop-order', position, lot.remainingQuantity, lot.groupId)">SL-LMT +</button>
-                            <span>SL:
-                                <VirtualStopLevel v-if="managed && lot.serverOwned && lot.remainingQuantity > 0"
-                                    :lot="lot" :ltp="positionLTPs[position.tsym] ?? position.lp" />
-                                <span v-else-if="lot.remainingQuantity > 0">{{ formatPrice(lot.stopLoss) }}</span>
-                                <span v-else>-</span>
-                            </span>
-                            <span>Target:
-                                <VirtualStopLevel v-if="managed && lot.serverOwned && lot.remainingQuantity > 0"
-                                    :lot="lot" :ltp="positionLTPs[position.tsym] ?? position.lp" level="target" />
-                                <span v-else-if="lot.remainingQuantity > 0">{{ formatPrice(lot.target) }}</span>
-                                <span v-else>-</span>
-                            </span>
                             <input v-if="isLotExitable(lot) && groupLotCount(lot, position) > 1"
                                 type="number" min="1" :max="groupLotCount(lot, position)"
                                 :value="groupLotsToExit(lot, position)"
@@ -484,5 +490,23 @@ const lotLabel = (lot, position) => {
 .lot-mobile-row {
     background: rgba(255, 255, 255, 0.035);
     border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.mobile-position-title {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.mobile-lot-details {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: .25rem .5rem;
+}
+
+.mobile-levels {
+    display: grid;
+    grid-template-columns: 3.5rem minmax(0, 1fr);
+    align-items: center;
+    gap: .4rem;
 }
 </style>

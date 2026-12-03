@@ -160,6 +160,18 @@ it('allows selecting a contract-lot quantity within a group', async () => {
   expect(wrapper.emitted('exit-lot')?.[0]).toEqual([expect.objectContaining({ groupId: 'ENTRY-1' }), 1, 75])
 })
 
+it('keeps mobile group stop and selected-lot exit actions separate', async () => {
+  setupGroupedPosition()
+  brokerStops.value = []
+  const wrapper = mountTable()
+  const row = wrapper.get('.lot-mobile-row')
+  await row.get('[aria-label="Place SL-LMT for group ENTRY-1"]').trigger('click')
+  expect(wrapper.emitted('place-stop-order')?.[0]).toEqual([expect.objectContaining({ tsym: 'NIFTYCE' }), 150, 'ENTRY-1'])
+  await row.get('.exit-lots-input').setValue('1')
+  await row.get('button.btn-outline-danger').trigger('click')
+  expect(wrapper.emitted('exit-lot')?.[0]).toEqual([expect.objectContaining({ groupId: 'ENTRY-1' }), 1, 75])
+})
+
 it('keeps broker position P&L independent of expired or incomplete lot groups', () => {
   setupGroupedPosition()
   const brokerPosition = { ...position, netqty: '75', netavgprc: '100', rpnl: '600' }

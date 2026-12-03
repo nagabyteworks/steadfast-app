@@ -26,16 +26,18 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); vi.clearAllMocks() })
 
 it('calculates opposite-side protection for long and short positions and rejects invalid inputs', () => {
-  expect(stopLossPrices(301.10, 10, 'BUY')).toEqual({ triggerPrice: 291.10, limitPrice: 290.10 })
+  expect(stopLossPrices(301.10, 10, 'BUY')).toEqual({ triggerPrice: 291.10, limitPrice: 290.60 })
+  expect(stopLossPrices(10, 10, 'BUY')).toEqual({ triggerPrice: 1, limitPrice: 0.5 })
+  expect(stopLossPrices(5, 10, 'BUY')).toEqual({ triggerPrice: 1, limitPrice: 0.5 })
   expect(stopLossPrices(364.05, 10, 'SELL')).toEqual({ triggerPrice: 374.05, limitPrice: 375.05 })
   expect(() => stopLossPrices(NaN, 10, 'BUY')).toThrow('current option LTP')
-  expect(() => stopLossPrices(10, 10, 'BUY')).toThrow('greater than zero')
 })
 
 it.each(['BUY', 'SELL'])('fills PUT prices and main lots for %s without requiring a ledger group', async side => {
   const dialog = useStopLossOrder()
   dialog.open(side, 'PUT')
   expect(dialog.triggerPrice.value).toBe(side === 'BUY' ? 190 : 210)
+  expect(dialog.limitPrice.value).toBe(side === 'BUY' ? 189.5 : 211)
   expect(dialog.lots.value).toBe(2)
   dialog.lots.value = 3
   dialog.triggerPrice.value = side === 'BUY' ? 185 : 215
@@ -62,6 +64,15 @@ it('opens a position stop for its actual symbol, product, lot size and remaining
     exchange: 'BFO', product: 'I', quantity: 60, lotSize: 20, transactionType: 'SELL',
     strike: expect.objectContaining({ tradingSymbol: 'SENSEX26D0383500CE' })
   }))
+})
+
+it('prefills a sell stop when LTP is below the configured SL points', () => {
+  const dialog = useStopLossOrder()
+  positionLTPs.value = { NIFTYCE: 5 }
+  dialog.openPosition({ tsym: 'NIFTYCE', exch: 'NFO', prd: 'M', netqty: '75', ls: '75' })
+  expect(dialog.triggerPrice.value).toBe(1)
+  expect(dialog.limitPrice.value).toBe(0.5)
+  expect(dialog.valid.value).toBe(true)
 })
 
 it('allows manual prices without LTP, rejects invalid lots/prices and changed contract context', async () => {

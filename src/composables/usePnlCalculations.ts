@@ -30,12 +30,20 @@ export const availableBalance = computed(() => {
   }
   return null
 })
-export const usedAmount = computed(() => {
+const brokerMarginUsed = computed(() => {
   const broker = selectedBroker.value?.brokerName
   if (!['Flattrade', 'Shoonya'].includes(broker)) return null
   const rawMargin = fundLimits.value.marginused
   const margin = Number(rawMargin)
   if (rawMargin == null || rawMargin === '' || !Number.isFinite(margin) || margin < 0) return null
+  return margin
+})
+export const usedAmountIsEstimated = computed(() =>
+  ['Flattrade', 'Shoonya'].includes(selectedBroker.value?.brokerName) && brokerMarginUsed.value == null)
+export const usedAmount = computed(() => {
+  const broker = selectedBroker.value?.brokerName
+  if (!['Flattrade', 'Shoonya'].includes(broker)) return null
+  if (brokerMarginUsed.value != null) return brokerMarginUsed.value
   const positions = broker === 'Flattrade' ? flatTradePositionBook.value : shoonyaPositionBook.value
   let premium = 0
   for (const position of positions) {
@@ -52,7 +60,7 @@ export const usedAmount = computed(() => {
         !Number.isFinite(factor) || factor <= 0) return null
     premium += quantity * price * factor
   }
-  return margin + premium
+  return premium
 })
 export const totalNetQty = computed(() => {
   const calculateTotalQty = (positions) => {
@@ -221,13 +229,13 @@ export const totalBrokerage = computed(() => tradingCharges.value.brokerage)
 export const totalTradingCharges = computed(() => tradingCharges.value.total)
 export const netPnl = computed(() => roundToPaise(totalProfit.value - totalTradingCharges.value))
 export const projectedAvailable = computed(() => {
-  if (availableBalance.value == null || usedAmount.value == null ||
+  if (availableBalance.value == null ||
       fundLimits.value.cash == null || fundLimits.value.cash === '' ||
       !Number.isFinite(Number(fundLimits.value.cash)) ||
       fundLimits.value.payin != null && fundLimits.value.payin !== '' && !Number.isFinite(Number(fundLimits.value.payin))) {
     return null
   }
-  return roundToPaise(availableBalance.value + usedAmount.value + netPnl.value)
+  return roundToPaise(availableBalance.value + netPnl.value)
 })
 export const totalBuyValue = computed(() => {
   if (selectedBroker.value?.brokerName === 'Flattrade') {

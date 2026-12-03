@@ -166,7 +166,7 @@ it('derives Shoonya balances, position values, charges, and net P&L from its own
   } = await loadPnl()
 
   expect(availableBalance.value).toBe(90)
-  expect(usedAmount.value).toBe(230)
+  expect(usedAmount.value).toBe(30)
   expect(totalNetQty.value).toBe(5)
   expect(positionsWithCalculatedProfit.value.map(position => position.calculatedUrmtom))
     .toEqual([20, 6])
@@ -205,7 +205,7 @@ it('derives Flattrade equity and derivative totals from its own position book', 
   } = await loadPnl()
 
   expect(availableBalance.value).toBe(525)
-  expect(usedAmount.value).toBe(125)
+  expect(usedAmount.value).toBe(25)
   expect(totalNetQty.value).toBe(2)
   expect(totalProfit.value).toBe(16)
   expect(totalBuyValue.value).toBe(150)
@@ -245,7 +245,7 @@ it('returns neutral totals when no supported broker is selected', async () => {
   expect(positionsWithCalculatedProfit.value).toEqual([])
 })
 
-it('estimates used premium and tomorrow funds without including short or closed options', async () => {
+it('uses broker margin and estimates available as funds plus net P&L', async () => {
   mockStore.selectedBroker.value = { brokerName: 'Flattrade' }
   mockStore.fundLimits.value = { cash: '10000', payin: '0', marginused: '200' }
   mockStore.flatTradePositionBook.value = [
@@ -253,17 +253,42 @@ it('estimates used premium and tomorrow funds without including short or closed 
     { tsym: 'NIFTY26DEC24000CE', exch: 'NFO', netqty: '-75', netavgprc: '10', lp: '10', rpnl: '0' },
     { tsym: 'NIFTY26DEC24500CE', exch: 'NFO', netqty: '0', netavgprc: '5', lp: '5', rpnl: '0' }
   ]
-  const { availableBalance, usedAmount, netPnl, projectedAvailable, totalCapitalPercentage } = await loadPnl()
-  expect(usedAmount.value).toBe(5400)
-  expect(projectedAvailable.value).toBeCloseTo(availableBalance.value + usedAmount.value + netPnl.value, 2)
+  const { availableBalance, usedAmount, usedAmountIsEstimated, netPnl, projectedAvailable, totalCapitalPercentage } = await loadPnl()
+  expect(usedAmount.value).toBe(200)
+  expect(usedAmountIsEstimated.value).toBe(false)
+  expect(projectedAvailable.value).toBeCloseTo(availableBalance.value + netPnl.value, 2)
   expect(totalCapitalPercentage.value).toBeCloseTo(netPnl.value / 10000 * 100)
 })
 
-it('marks fund estimates unavailable when an open option lacks a cost or broker margin', async () => {
+it('estimates used from long-option premium when broker margin is unavailable', async () => {
   mockStore.selectedBroker.value = { brokerName: 'Flattrade' }
-  mockStore.fundLimits.value = { cash: '10000', marginused: '0' }
+  mockStore.fundLimits.value = { cash: '10000' }
+  mockStore.flatTradePositionBook.value = [
+    { tsym: 'NIFTYCE', exch: 'NFO', netqty: '75', netavgprc: '20', lp: '21' },
+    { tsym: 'NIFTYPE', exch: 'NFO', netqty: '-25', netavgprc: '10', lp: '10' },
+    { tsym: 'CLOSEDCE', exch: 'NFO', netqty: '0' }
+  ]
+  const { availableBalance, usedAmount, usedAmountIsEstimated, netPnl, projectedAvailable } = await loadPnl()
+  expect(usedAmount.value).toBe(1500)
+  expect(usedAmountIsEstimated.value).toBe(true)
+  expect(projectedAvailable.value).toBe(availableBalance.value + netPnl.value)
+})
+
+it('keeps available independent of used when a fallback option cost is missing', async () => {
+  mockStore.selectedBroker.value = { brokerName: 'Flattrade' }
+  mockStore.fundLimits.value = { cash: '10000' }
   mockStore.flatTradePositionBook.value = [{ tsym: 'NIFTYCE', exch: 'NFO', netqty: '75' }]
   const { usedAmount, projectedAvailable } = await loadPnl()
   expect(usedAmount.value).toBeNull()
+  expect(projectedAvailable.value).toBe(10000)
+})
+
+it('treats a broker-reported zero as actual used margin and requires valid funds for available', async () => {
+  mockStore.selectedBroker.value = { brokerName: 'Flattrade' }
+  mockStore.fundLimits.value = { marginused: '0' }
+  mockStore.flatTradePositionBook.value = [{ tsym: 'NIFTYCE', exch: 'NFO', netqty: '75' }]
+  const { usedAmount, usedAmountIsEstimated, projectedAvailable } = await loadPnl()
+  expect(usedAmount.value).toBe(0)
+  expect(usedAmountIsEstimated.value).toBe(false)
   expect(projectedAvailable.value).toBeNull()
 })

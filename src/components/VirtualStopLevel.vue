@@ -52,11 +52,15 @@ const adjust = (delta: number) => {
 
 <style scoped>
 .risk-level { display: inline-flex; align-items: center; gap: .3rem; white-space: nowrap; }
-.risk-number { padding: 0 .35rem; border: 1px solid var(--bs-secondary-color); border-radius: .2rem; }
+.risk-number { padding: 0 .35rem; border: 1px solid var(--bs-gray-600); border-radius: .2rem; }
 .suggested { border-style: dashed; }
 .risk-adjust { padding: 0; width: 1.1rem; height: 1.1rem; line-height: .9rem; border: 1px solid currentColor; border-radius: 50%; background: transparent; }
 .decrease, .delete-stop { color: var(--bs-danger); }
 .increase { color: var(--bs-success); }
 .delete-stop { padding: 0 .15rem; border: 0; background: transparent; }
-.inactive { color: var(--bs-secondary-color); font-size: .65rem; }
+.inactive { color: var(--bs-gray-600); font-size: .7rem; }
+@media (prefers-color-scheme: dark) {
+  .risk-number { border-color: var(--bs-gray-400); }
+  .inactive { color: var(--bs-gray-400); }
+}
 </style>

@@ -2,7 +2,7 @@
   <AppNavigationComponent />
   <!-- Brokers, Broker Status, Total Funds, Utilized Margin & Today's Date -->
   <BrokerComponent v-model:selectedBrokerName="selectedBrokerName" :availableBrokers="availableBrokers"
-    :brokerStatus="brokerStatus" :availableBalance="availableBalance" :usedAmount="usedAmount"
+    :brokerStatus="brokerStatus" :availableBalance="availableBalance" :usedAmount="usedAmount" :usedAmountIsEstimated="usedAmountIsEstimated"
     :projectedAvailable="projectedAvailable" />
 
   <!-- Place Order Form -->
@@ -117,14 +117,9 @@
                 <span class="text-wrap">
                   {{ formatTradingSymbol(selectedCallStrike.tradingSymbol, true) }}
                 </span>
-                <select id="CallStrike" class="form-select form-select-sm d-inline-block w-auto ms-2"
-                  aria-label="Call Strike" v-model="selectedCallStrike"
-                  @change="updateTradingSymbol(selectedCallStrike)"
-                  @wheel.prevent="(e) => handleFormInputMouseScroll(e, { type: 'strike', strikeType: 'CALL' })">
-                  <option v-for="strike in callStrikes" :key="strike.securityId" :value="strike">
-                    {{ strike.strikePrice }}
-                  </option>
-                </select>
+                <StrikeSelector class="ms-2" label="Call" v-model="selectedCallStrike" :strikes="callStrikes"
+                  @change="updateTradingSymbol"
+                  @wheel="(e) => handleFormInputMouseScroll(e, { type: 'strike', strikeType: 'CALL' })" />
                 <div class="text-muted" v-if="showStrikeDetails">Security ID: {{ selectedCallStrike.securityId }}</div>
               </div>
               <div class="col-12 mt-2 d-flex flex-column flex-md-row align-items-start align-items-md-center justify-content-between">
@@ -225,14 +220,9 @@
             <!-- Put Strike Details -->
             <div class="row mt-2">
               <div class="col-12 d-flex align-items-center justify-content-between">
-                <select id="PutStrike" class="form-select form-select-sm d-inline-block w-auto me-2"
-                  aria-label="Put Strike" v-model="selectedPutStrike"
-                  @change="updateTradingSymbol(selectedPutStrike)"
-                  @wheel.prevent="(e) => handleFormInputMouseScroll(e, { type: 'strike', strikeType: 'PUT' })">
-                  <option v-for="strike in putStrikes" :key="strike.securityId" :value="strike">
-                    {{ strike.strikePrice }}
-                  </option>
-                </select>
+                <StrikeSelector class="me-2" label="Put" v-model="selectedPutStrike" :strikes="putStrikes"
+                  @change="updateTradingSymbol"
+                  @wheel="(e) => handleFormInputMouseScroll(e, { type: 'strike', strikeType: 'PUT' })" />
                 <span class="text-wrap">
                   {{ formatTradingSymbol(selectedPutStrike.tradingSymbol, true) }}
                 </span>
@@ -423,7 +413,7 @@
     <div class="col-12">
       <div class="row my-2">
         <nav class="col-12 col-xl-4 order-2 order-xl-1">
-          <ul class="nav nav-tabs flex-nowrap" role="tablist">
+          <ul class="nav nav-tabs flex-nowrap position-tabs" role="tablist">
             <li class="nav-item">
               <a href="#" role="tab" :aria-selected="activeTab === 'positions'" class="nav-link" :class="{ active: activeTab === 'positions' }"
                 @click.prevent="setActiveTab('positions')">
@@ -446,21 +436,21 @@
             </li>
           </ul>
         </nav>
-        <div class="row g-2 align-items-center col-12 col-xl-8 order-1 order-xl-2 my-3 my-xl-0"
+        <div class="row g-2 align-items-center col-12 col-xl-8 order-1 order-xl-2 my-3 my-xl-0 daily-values"
           aria-label="Daily trade values">
-          <div class="col-12 col-md-4 text-nowrap">
+          <div class="col-4">
             <b>Gross P&amp;L:
-              <span :class="totalProfit > 0 ? 'text-success' : totalProfit < 0 ? 'text-danger' : null">
+              <span class="d-block d-md-inline" :class="totalProfit > 0 ? 'text-success' : totalProfit < 0 ? 'text-danger' : null">
                 ₹ {{ formatPrice(totalProfit) }}
               </span>
             </b>
           </div>
-          <div class="col-12 col-md-4 text-nowrap">
-            <b>Total Charges: <span>₹ {{ formatPrice(totalTradingCharges) }}</span></b>
+          <div class="col-4">
+            <b>Total Charges: <span class="d-block d-md-inline">₹ {{ formatPrice(totalTradingCharges) }}</span></b>
           </div>
-          <div class="col-12 col-md-4 text-nowrap">
+          <div class="col-4">
             <b>Net P&amp;L:
-              <span :class="netPnl > 0 ? 'text-success' : netPnl < 0 ? 'text-danger' : null">
+              <span class="d-block d-md-inline" :class="netPnl > 0 ? 'text-success' : netPnl < 0 ? 'text-danger' : null">
                 ₹ {{ formatPrice(netPnl) }}
               </span>
             </b>
@@ -593,9 +583,9 @@
   <div class="modal fade" id="PlaceStopLossOrderWindow" tabindex="-1"
     aria-labelledby="PlaceStopLossOrderWindowLabel" aria-hidden="true"
     data-bs-backdrop="static" data-bs-keyboard="false">
-    <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
       <div class="modal-content">
-        <div class="modal-header">
+        <div class="modal-header p-2">
           <h1 class="modal-title fs-6" id="PlaceStopLossOrderWindowLabel">
             {{ stopOrder.entrySide === 'BUY' ? 'SELL' : 'BUY' }} SL: {{ stopOrder.symbolLabel }}
           </h1>
@@ -603,33 +593,30 @@
             :disabled="stopOrder.busy"></button>
         </div>
         <form @submit.prevent="submitStopLossOrder">
-          <div class="modal-body">
-            <p class="small text-secondary">Prices are filled once from LTP and SL points; manual edits are preserved.
-              A new SL-LMT is submitted directly, without checking or changing existing stops.
-              Manage remaining orders to prevent over-closing or reversing a position.</p>
-            <div class="mb-3">
-              <label for="StopLossLots" class="form-label mb-0">Lots / Quantity</label>
-              <div class="input-group">
+          <div class="modal-body p-2">
+            <div class="mb-2">
+              <label for="StopLossLots" class="form-label small mb-0">Lots / Quantity</label>
+              <div class="input-group input-group-sm">
                 <input type="number" id="StopLossLots" class="form-control" v-model="stopOrder.lots"
                   min="1" step="1" :disabled="stopOrder.busy" />
                 <span class="input-group-text">{{ Number.isFinite(stopOrder.quantity) ? stopOrder.quantity : '-' }}</span>
               </div>
             </div>
-            <div class="mb-3">
-              <label for="StopLossLimitPrice" class="form-label mb-0">SL Limit Price</label>
-              <input type="number" id="StopLossLimitPrice" class="form-control" v-model="stopOrder.limitPrice"
+            <div class="mb-2">
+              <label for="StopLossLimitPrice" class="form-label small mb-0">SL Limit Price</label>
+              <input type="number" id="StopLossLimitPrice" class="form-control form-control-sm" v-model="stopOrder.limitPrice"
                 min="0.05" step="0.05" :disabled="stopOrder.busy" />
             </div>
             <div>
-              <label for="StopLossTriggerPrice" class="form-label mb-0">SL Trigger Price</label>
-              <input type="number" id="StopLossTriggerPrice" class="form-control" v-model="stopOrder.triggerPrice"
+              <label for="StopLossTriggerPrice" class="form-label small mb-0">SL Trigger Price</label>
+              <input type="number" id="StopLossTriggerPrice" class="form-control form-control-sm" v-model="stopOrder.triggerPrice"
                 min="0.05" step="0.05" :disabled="stopOrder.busy" />
             </div>
             <div v-if="stopOrder.error || stopOrder.priceError || stopOrder.lotsError" class="text-danger small mt-2" role="alert">
               {{ stopOrder.error || stopOrder.priceError || stopOrder.lotsError }}
             </div>
           </div>
-          <div class="modal-footer">
+          <div class="modal-footer p-2">
             <button type="button" class="btn btn-sm fs-6 btn-secondary" data-bs-dismiss="modal"
               :disabled="stopOrder.busy">Cancel</button>
             <button type="submit" class="btn btn-sm fs-6 btn-primary" :disabled="!stopOrder.valid">
@@ -647,6 +634,7 @@ import { Modal } from 'bootstrap';
 import { usesServerManagedAccount } from '@/config/profile';
 import { computed, reactive, ref, onMounted, onBeforeUnmount, watch } from 'vue';
 import AppNavigationComponent from '@/components/AppNavigationComponent.vue';
+import StrikeSelector from '@/components/StrikeSelector.vue';
 import BrokerComponent from '@/components/BrokerComponent.vue';
 import { checkAllTokens } from '@/composables/useBrokerTokenValidator';
 import { updateSelectedBrokerOnServer } from '@/api/broker';
@@ -767,7 +755,7 @@ import {
 
 // PnL Calculations Composables
 import {
-  netPnl, availableBalance, totalProfit, usedAmount, projectedAvailable,
+  netPnl, availableBalance, totalProfit, usedAmount, usedAmountIsEstimated, projectedAvailable,
   totalNetQty,
   totalBuyValue,
   totalSellValue,
@@ -1054,6 +1042,14 @@ onBeforeUnmount(() => {
 
 .protection-inputs > div + div input {
   border-left: 0;
+}
+
+@media (max-width: 767.98px) {
+  .position-tabs .nav-item { flex: 1 1 0; min-width: 0; }
+  .position-tabs .nav-link { padding: .5rem .2rem; text-align: center; white-space: nowrap; font-size: .75rem; }
+  .position-tabs .nav-link span { margin-left: .25rem !important; }
+  .daily-values { font-size: .75rem; }
+  .daily-values > div { overflow-wrap: anywhere; }
 }
 
 @media (min-width: 992px) {

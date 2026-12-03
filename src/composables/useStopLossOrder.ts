@@ -14,10 +14,9 @@ export const stopLossPrices = (ltp: number, points: number, entrySide: string) =
   if (!Number.isFinite(ltp) || ltp <= 0 || !Number.isFinite(points) || points <= 0) {
     throw new Error('A current option LTP and positive stop-loss points are required')
   }
-  const direction = getTransactionType(entrySide) === 'B' ? -1 : 1
-  const triggerPrice = Number((ltp + direction * points).toFixed(2))
-  const limitPrice = Number((triggerPrice + direction).toFixed(2))
-  if (triggerPrice <= 0 || limitPrice <= 0) throw new Error('Stop-loss prices must be greater than zero')
+  const isSellStop = getTransactionType(entrySide) === 'B'
+  const triggerPrice = Number((isSellStop ? Math.max(ltp - points, 1) : ltp + points).toFixed(2))
+  const limitPrice = Number((triggerPrice + (isSellStop ? -0.5 : 1)).toFixed(2))
   return { triggerPrice, limitPrice }
 }
 
