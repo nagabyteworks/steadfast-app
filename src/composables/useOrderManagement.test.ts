@@ -85,7 +85,7 @@ it('submits a snapshot stop for the position product and editable lots, independ
   })
   expect(accepted).toBe(true)
   const [url, body, config] = post.mock.calls[0]
-  expect(url).toMatch(/\/stopOrder$/)
+  expect(url).toMatch(/\/placeOrder$/)
   if (typeof body !== 'string') throw new Error('Expected a form-encoded stop order')
   const payload = new URLSearchParams(body)
   expect(Object.fromEntries(payload)).toMatchObject({

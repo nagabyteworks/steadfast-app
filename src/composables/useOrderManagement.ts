@@ -22,6 +22,8 @@ import {
   shoonyaPositionBook,
   flatOrderBook,
   shoonyaOrderBook,
+  pendingManualStopGroups,
+  manualStopOrderGroupKey,
   selectedExchange,
   stoplossValue,
   targetValue,
@@ -145,6 +147,7 @@ export const prepareOrderPayload = (
 export const submitStopLossOrder = async (details: {
   strike: SymbolStrike; optionType: string; transactionType: string; exchange: string;
   product: string; quantity: number; lotSize?: number; triggerPrice: number; limitPrice: number;
+  groupId?: string | null;
 }) => {
   let requestInFlight = false
   let acknowledged = false
@@ -162,7 +165,7 @@ export const submitStopLossOrder = async (details: {
     const payload = broker === 'Flattrade' && details.lotSize ? { ...order, lotSize: String(details.lotSize) } : order
     const credential = localStorage.getItem(broker === 'Flattrade' ? 'FLATTRADE_API_TOKEN' : 'SHOONYA_API_TOKEN')
     requestInFlight = true
-    const response = await axios.post(`${BASE_URL}/${brokerPath}/${broker === 'Flattrade' ? 'stopOrder' : 'placeOrder'}`,
+    const response = await axios.post(`${BASE_URL}/${brokerPath}/placeOrder`,
       qs.stringify(payload), {
         headers: {
           ...(!usesServerManagedAccount && { Authorization: `Bearer ${credential}` }),
@@ -177,6 +180,16 @@ export const submitStopLossOrder = async (details: {
     }
     requestInFlight = false
     acknowledged = true
+    if (details.groupId && selectedBroker.value?.clientId) {
+      const orderIds = Array.isArray(response.data.orders)
+        ? response.data.orders.map(order => order?.orderId).filter((orderId): orderId is string =>
+          typeof orderId === 'string' && !!orderId.trim())
+        : [response.data.norenordno]
+      for (const orderId of orderIds) {
+        pendingManualStopGroups.value[manualStopOrderGroupKey(broker, selectedBroker.value.clientId, orderId)] =
+          details.groupId
+      }
+    }
     toastMessage.value = 'Stop order submitted. Check broker status; a triggered limit may remain unfilled.'
     showToast.value = true
     await updateOrdersAndPositions()

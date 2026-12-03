@@ -104,9 +104,13 @@
                             <BrokerStopLevel v-if="managed && lot.serverOwned && openGroupStop(lot, position)"
                                 :symbol="position.tsym" :lot-id="lot.lotId" :group-id="lot.groupId"
                                 :member-lot-ids="lot.groupLotIds" field="trigger" />
+                            <span v-else-if="pendingGroupStop(lot, position)"
+                                class="fw-semibold text-success">
+                                {{ formatPrice(pendingGroupStop(lot, position).trgprc) }}
+                            </span>
                             <button v-else-if="lot.remainingQuantity > 0" type="button" class="btn btn-outline-success btn-xs"
                                 :aria-label="'Place SL-LMT for group ' + lot.groupId"
-                                @click="$emit('place-stop-order', position, lot.remainingQuantity)">+</button>
+                                @click="$emit('place-stop-order', position, lot.remainingQuantity, lot.groupId)">+</button>
                         </td>
                         <td>
                             <BrokerStopLevel v-if="managed && lot.serverOwned" :symbol="position.tsym" :lot-id="lot.lotId"
@@ -218,9 +222,13 @@
                             <BrokerStopLevel v-if="managed && lot.serverOwned && openGroupStop(lot, position)"
                                 :symbol="position.tsym" :lot-id="lot.lotId" :group-id="lot.groupId"
                                 :member-lot-ids="lot.groupLotIds" field="trigger" />
+                            <span v-else-if="pendingGroupStop(lot, position)"
+                                class="fw-semibold text-success">
+                                {{ formatPrice(pendingGroupStop(lot, position).trgprc) }}
+                            </span>
                             <button v-else-if="lot.remainingQuantity > 0" type="button" class="btn btn-outline-success btn-xs"
                                 :aria-label="'Place SL-LMT for group ' + lot.groupId"
-                                @click="$emit('place-stop-order', position, lot.remainingQuantity)">SL-LMT +</button>
+                                @click="$emit('place-stop-order', position, lot.remainingQuantity, lot.groupId)">SL-LMT +</button>
                             <span>SL:
                                 <EditableRiskValue v-if="lot.remainingQuantity > 0" :value="lot.stopLoss"
                                     @commit="(price) => $emit('edit-lot-stoploss', lot, price)" />
@@ -294,7 +302,8 @@ defineEmits([
 import { formatTradingSymbol, formatPrice } from '@/composables/useFormatters';
 
 // Global State
-import { positionLTPs } from '@/stores/globalStore'
+import { flatOrderBook, shoonyaOrderBook, positionLTPs, selectedBroker as brokerAccount,
+    pendingManualStopGroups, manualStopOrderGroupKey } from '@/stores/globalStore'
 import EditableRiskValue from './EditableRiskValue.vue'
 import BrokerStopLevel from './BrokerStopLevel.vue'
 import { usesServerManagedAccount } from '@/config/profile'
@@ -371,6 +380,20 @@ const openGroupStop = (lot, position) => {
     const row = stopForGroup(position.tsym, lot.groupId) ||
         stopsFor(position.tsym).find(item => members.has(item.lotId))
     return row?.state === 'armed' && row.orderId ? row : null
+}
+const pendingGroupStop = (lot, position) => {
+    if (!lot?.groupId) return null
+    const broker = brokerAccount.value?.brokerName
+    const account = brokerAccount.value?.clientId
+    const orders = broker === 'Flattrade' ? flatOrderBook.value : broker === 'Shoonya' ? shoonyaOrderBook.value : []
+    return orders.find(order =>
+        String(order.tsym || '') === position.tsym &&
+        String(order.prctyp || '').toUpperCase() === 'SL-LMT' &&
+        ['OPEN', 'PENDING', 'TRIGGER_PENDING', 'PARTIALLY FILLED'].includes(String(order.status || '').toUpperCase()) &&
+        (account ? pendingManualStopGroups.value[
+            manualStopOrderGroupKey(broker, account, String(order.norenordno || ''))
+        ] === lot.groupId : true)
+    ) || null
 }
 const lotsMismatch = (position) => managed.value && Number(position.netqty) !== 0 &&
     lotPositionsFor(position).reduce((sum, lot) => sum + Number(lot.remainingQuantity || 0), 0) !==

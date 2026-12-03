@@ -1,5 +1,5 @@
 import { computed, ref, shallowRef, reactive, watch } from 'vue'
-import { useLocalStorage } from '@vueuse/core'
+import { useLocalStorage, useSessionStorage } from '@vueuse/core'
 import type {
   BrokerAccount,
   BrokerOrder,
@@ -24,6 +24,9 @@ export const toastMessage = ref('')
 export const activeTab = ref('positions')
 export const currentTime = ref(Date.now())
 export const enableHotKeys = useLocalStorage('EnableHotKeys', true)
+export const pendingManualStopGroups = useSessionStorage<Record<string, string>>('PendingManualStopGroups', {})
+export const manualStopOrderGroupKey = (broker: string, account: string, orderId: string) =>
+  `${broker}:${account}:${orderId}`
 
 // Broker Status
 export const tokenStatus = reactive({

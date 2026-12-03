@@ -275,9 +275,10 @@ export const groupedLotPositionsBySymbol = computed(() => {
       const closedQuantity = quantity - remainingQuantity
       const exitValue = members.reduce((sum, lot) => sum +
         Number(lot.exitAveragePrice || 0) * (Number(lot.quantity || 0) - Number(lot.remainingQuantity || 0)), 0)
-      const commonLevel = (field) => members.every(lot => lot[field] === members[0][field])
-        ? members[0][field] ?? null
-        : null
+      const commonLevel = (field) => {
+        const withValue = members.find(lot => lot.remainingQuantity > 0 && lot[field] != null)
+        return withValue?.[field] ?? members.find(lot => lot[field] != null)?.[field] ?? null
+      }
       return {
         ...representative,
         lotId: representative.ownedLotIds?.[0] ?? representative.lotId,

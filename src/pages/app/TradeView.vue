@@ -786,8 +786,8 @@ const optionOrderValue = (ltp: string | number) => {
   const value = price * selectedQuantity.value
   return Number.isFinite(value) && price > 0 ? formatPrice(value) : '-'
 }
-const showPositionStopOrder = (position, quantity?: number) => {
-  stopOrder.openPosition(position, quantity)
+const showPositionStopOrder = (position, quantity?: number, groupId?: string) => {
+  stopOrder.openPosition(position, quantity, groupId)
   const element = document.getElementById('PlaceStopLossOrderWindow')
   if (element) Modal.getOrCreateInstance(element).show()
 }

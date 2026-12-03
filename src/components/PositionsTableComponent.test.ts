@@ -225,7 +225,7 @@ it('offers parent and group SL-LMT actions when no open order exists', async () 
   await wrapper.find('tbody button[aria-label="Place parent SL-LMT for NIFTYCE"]').trigger('click')
   expect(wrapper.emitted('place-stop-order')?.[0]).toEqual([expect.objectContaining({ tsym: 'NIFTYCE' })])
   await wrapper.find('tbody button[aria-label="Place SL-LMT for group ENTRY-1"]').trigger('click')
-  expect(wrapper.emitted('place-stop-order')?.[1]).toEqual([expect.objectContaining({ tsym: 'NIFTYCE' }), 150])
+  expect(wrapper.emitted('place-stop-order')?.[1]).toEqual([expect.objectContaining({ tsym: 'NIFTYCE' }), 150, 'ENTRY-1'])
   flatTradePositionBook.value = [{ ...position, netqty: '0' }]
   const closed = mount(PositionsTableComponent, {
     props: { selectedBroker: { brokerName: 'Flattrade' }, positions: [{ ...position, netqty: '0' }] }

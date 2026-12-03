@@ -34,6 +34,7 @@ export const useStopLossOrder = () => {
   const symbolLabel = computed(() => formatTradingSymbol(strike.value.tradingSymbol))
   const quantity = computed(() => Number(lots.value) * lotSize.value)
   let position: BrokerPosition | null = null
+  let groupId: string | null = null
   let context: { broker: string; account: string; symbol: string; exchange: string; product: string } | null = null
   const captureContext = () => ({
     broker: selectedBroker.value?.brokerName,
@@ -83,6 +84,7 @@ export const useStopLossOrder = () => {
   const open = (side: string, option: string) => {
     if (busy.value) return
     position = null
+    groupId = null
     entrySide.value = side
     optionType.value = option
     strike.value = { ...(option === 'CALL' ? selectedCallStrike.value : selectedPutStrike.value) }
@@ -90,9 +92,11 @@ export const useStopLossOrder = () => {
     lots.value = selectedLots.value
     prepare(Number(option === 'CALL' ? latestCallLTP.value : latestPutLTP.value))
   }
-  const openPosition = (current: BrokerPosition, openQuantity = Math.abs(Number(current.netqty ?? current.netQty))) => {
+  const openPosition = (current: BrokerPosition, openQuantity = Math.abs(Number(current.netqty ?? current.netQty)),
+    selectedGroupId?: string) => {
     if (busy.value) return
     position = { ...current }
+    groupId = selectedGroupId ?? null
     entrySide.value = Number(current.netqty ?? current.netQty) > 0 ? 'BUY' : 'SELL'
     optionType.value = /PE$|P\d+$/.test(current.tsym) ? 'PUT' : 'CALL'
     const contract = Object.values(allSymbolsData).flatMap(data => [...data.callStrikes, ...data.putStrikes])
@@ -119,7 +123,7 @@ export const useStopLossOrder = () => {
         strike: strike.value, optionType: optionType.value,
         transactionType: getTransactionType(entrySide.value) === 'B' ? 'SELL' : 'BUY',
         exchange: context.exchange, product: context.product, quantity: quantity.value, lotSize: lotSize.value,
-        triggerPrice: Number(triggerPrice.value), limitPrice: Number(limitPrice.value)
+        triggerPrice: Number(triggerPrice.value), limitPrice: Number(limitPrice.value), groupId
       })
     } finally {
       busy.value = false
