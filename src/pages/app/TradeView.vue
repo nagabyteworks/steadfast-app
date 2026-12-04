@@ -589,6 +589,9 @@
           <h1 class="modal-title fs-6" id="PlaceStopLossOrderWindowLabel">
             {{ stopOrder.entrySide === 'BUY' ? 'SELL' : 'BUY' }} SL: {{ stopOrder.symbolLabel }}
           </h1>
+          <span v-if="stopOrder.ltp != null" class="ms-auto me-2 small fw-semibold">
+            LTP: {{ formatPrice(stopOrder.ltp) }}
+          </span>
           <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"
             :disabled="stopOrder.busy"></button>
         </div>
@@ -604,8 +607,12 @@
             </div>
             <div class="mb-2">
               <label for="StopLossLimitPrice" class="form-label small mb-0">SL Limit Price</label>
-              <input type="number" id="StopLossLimitPrice" class="form-control form-control-sm" v-model="stopOrder.limitPrice"
-                min="0.05" step="0.05" :disabled="stopOrder.busy" />
+              <div class="input-group input-group-sm">
+                <input type="number" id="StopLossLimitPrice" class="form-control form-control-sm" v-model="stopOrder.limitPrice"
+                  min="0.05" step="0.05" :disabled="stopOrder.busy || !stopOrder.limitEditing" />
+                <button type="button" class="btn btn-outline-secondary" aria-label="Edit SL limit price"
+                  :disabled="stopOrder.busy" @click="stopOrder.limitEditing = !stopOrder.limitEditing">✎</button>
+              </div>
             </div>
             <div>
               <label for="StopLossTriggerPrice" class="form-label small mb-0">SL Trigger Price</label>

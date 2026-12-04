@@ -1,9 +1,16 @@
 <template>
   <div class="risk-level" :title="description">
     <button class="risk-adjust decrease" :aria-label="`Decrease virtual ${label} by Rs 1`" :disabled="busy || shownValue == null"
+      @pointerdown="startPress(-1)" @pointerup="stopPress" @pointercancel="stopPress" @pointerleave="stopPress"
+      @mousedown="startPress(-1)" @mouseup="stopPress" @mouseleave="stopPress"
       @click="adjust(-1)">−</button>
-    <span class="risk-number" :class="{ suggested: value == null, trailing: trailing }">{{ formatPrice(shownValue) }}</span>
+    <input class="risk-number risk-input" :class="{ suggested: value == null, trailing: trailing }"
+      type="number" min="0.05" step="0.05" :value="formatPrice(shownValue)"
+      :disabled="busy || shownValue == null" :aria-label="`Edit virtual ${label}`"
+      @input="editValue" />
     <button class="risk-adjust increase" :aria-label="`Increase virtual ${label} by Rs 1`" :disabled="busy || shownValue == null"
+      @pointerdown="startPress(1)" @pointerup="stopPress" @pointercancel="stopPress" @pointerleave="stopPress"
+      @mousedown="startPress(1)" @mouseup="stopPress" @mouseleave="stopPress"
       @click="adjust(1)">+</button>
     <button v-if="level === 'stop' && value != null" class="delete-stop" aria-label="Delete virtual SL"
       :disabled="busy" @click="saveVirtualStop(lot, null)">
@@ -21,12 +28,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onUnmounted } from 'vue'
+import { debounce } from 'lodash'
 import { FontAwesomeIcon } from '@/font-awesome'
 import { formatPrice } from '@/composables/useFormatters'
 import { saveVirtualStop, saveVirtualTarget, saveVirtualTrailing } from '@/composables/useLotPositions'
 import { protectionBusy } from '@/stores/brokerProtection'
 import { stoplossValue, targetValue, targetTrailValue } from '@/stores/globalStore'
+import { usePressRepeat } from '@/composables/usePressRepeat'
 
 const props = withDefaults(defineProps<{ lot: {
   symbol: string; lotId: string; groupLotIds?: string[]; side: 'BUY' | 'SELL';
@@ -48,6 +57,8 @@ const suggested = computed(() => {
   return props.level === 'stop' ? Math.max(0.05, price) : price > 0 ? price : null
 })
 const shownValue = computed(() => value.value ?? suggested.value)
+const pressRepeat = usePressRepeat()
+onUnmounted(() => { pressRepeat.stop(); scheduleEdit.cancel() })
 const description = computed(() => props.lot.virtualTrailPendingStop != null && props.level === 'target'
   ? 'Trailing update awaits broker confirmation; verify the broker SL-LMT'
   : value.value == null
@@ -65,11 +76,22 @@ const adjust = (delta: number) => {
   if (props.level === 'stop') void saveVirtualStop(props.lot, Math.max(0.05, next))
   else void saveVirtualTarget(props.lot, next)
 }
+const scheduleEdit = debounce((next: number) => {
+  if (props.level === 'stop') void saveVirtualStop(props.lot, Math.max(0.05, next))
+  else if (next > 0) void saveVirtualTarget(props.lot, next)
+}, 300)
+const editValue = (event: Event) => {
+  const next = Number((event.target as HTMLInputElement).value)
+  if (Number.isFinite(next) && next > 0) scheduleEdit(next)
+}
+const startPress = (delta: number) => pressRepeat.start(() => adjust(delta))
+const stopPress = () => pressRepeat.stop()
 </script>
 
 <style scoped>
 .risk-level { display: inline-flex; align-items: center; gap: .3rem; white-space: nowrap; }
 .risk-number { padding: 0 .35rem; border: 1px solid var(--bs-gray-600); border-radius: .2rem; }
+.risk-input { width: 5.25rem; height: 1.35rem; background: transparent; color: inherit; text-align: center; }
 .risk-number.trailing { color: white; background: var(--bs-success); border-color: var(--bs-success); }
 .suggested { border-style: dashed; }
 .risk-adjust { padding: 0; width: 1.1rem; height: 1.1rem; line-height: .9rem; border: 1px solid currentColor; border-radius: 50%; background: transparent; }

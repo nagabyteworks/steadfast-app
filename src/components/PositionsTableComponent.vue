@@ -102,7 +102,7 @@
                         <td>
                             <BrokerStopLevel v-if="managed && lot.serverOwned && groupStopVisible(lot, position)"
                                 :symbol="position.tsym" :lot-id="lot.lotId" :group-id="lot.groupId"
-                                :member-lot-ids="lot.groupLotIds" field="trigger" readonly />
+                                :member-lot-ids="lot.groupLotIds" field="trigger" />
                             <span v-else-if="pendingGroupStop(lot, position)"
                                 class="fw-semibold text-success">
                                 {{ formatPrice(pendingGroupStop(lot, position).trgprc) }}
@@ -244,7 +244,7 @@
                         <div class="d-flex align-items-center gap-2 mt-2">
                             <BrokerStopLevel v-if="managed && lot.serverOwned && groupStopVisible(lot, position)"
                                 :symbol="position.tsym" :lot-id="lot.lotId" :group-id="lot.groupId"
-                                :member-lot-ids="lot.groupLotIds" field="trigger" readonly />
+                                :member-lot-ids="lot.groupLotIds" field="trigger" />
                             <span v-else-if="pendingGroupStop(lot, position)"
                                 class="fw-semibold text-success">
                                 {{ formatPrice(pendingGroupStop(lot, position).trgprc) }}
@@ -288,7 +288,7 @@
 <script setup lang="ts">
 import type { BrokerAccount, BrokerPosition } from '@/types/domain'
 import { positionsWithCalculatedProfit } from '@/composables/usePnlCalculations';
-import { computed, reactive, watch } from 'vue';
+import { computed, reactive, watch, onUnmounted } from 'vue';
 
 const props = defineProps<{
     selectedBroker: BrokerAccount;
@@ -338,6 +338,27 @@ watch(() => props.positions.map(position => position.tsym).join(','), () => {
     for (const position of props.positions) {
         if (Number(position.netqty ?? position.netQty) !== 0) expandedSymbols.add(position.tsym)
     }
+})
+const closedLotHidden = reactive(new Set<string>())
+const closedLotTimers = new Map<string, ReturnType<typeof setTimeout>>()
+const closedLotKey = (lot: { symbol?: string; groupId?: string }) =>
+    `${lot.symbol || ''}:${lot.groupId || ''}`
+watch(() => groupedLotPositionsBySymbol.value, (bySymbol) => {
+    for (const lots of Object.values(bySymbol)) {
+        for (const lot of lots as Array<{ symbol?: string; groupId?: string; remainingQuantity: number }>) {
+            if (Number(lot.remainingQuantity) !== 0) continue
+            const key = closedLotKey(lot)
+            if (closedLotTimers.has(key) || closedLotHidden.has(key)) continue
+            closedLotTimers.set(key, setTimeout(() => {
+                closedLotHidden.add(key)
+                closedLotTimers.delete(key)
+            }, 10_000))
+        }
+    }
+}, { deep: true, immediate: true })
+onUnmounted(() => {
+    for (const timer of closedLotTimers.values()) clearTimeout(timer)
+    closedLotTimers.clear()
 })
 const toggleGroups = (symbol: string) => {
     if (expandedSymbols.has(symbol)) expandedSymbols.delete(symbol)
@@ -416,7 +437,8 @@ const setGroupLotsToExit = (lot, position, event) => {
 }
 
 const lotPositionsFor = (position) => (groupedLotPositionsBySymbol.value[position.tsym] || []).filter(lot =>
-    (!lot.exchange || lot.exchange === position.exch) && (!lot.productType || lot.productType === position.prd))
+    (!lot.exchange || lot.exchange === position.exch) && (!lot.productType || lot.productType === position.prd) &&
+    (Number(lot.remainingQuantity) !== 0 || !closedLotHidden.has(closedLotKey(lot))))
 const anyGroupStop = (lot, position) => {
     if (!lot?.groupId) return null
     const members = new Set(lot.groupLotIds || [])

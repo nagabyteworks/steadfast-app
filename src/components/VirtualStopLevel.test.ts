@@ -24,7 +24,7 @@ afterEach(() => {
 it('shows an inactive LTP-based SL and activates it only on adjustment', async () => {
   stoplossValue.value = 10
   const wrapper = mount(VirtualStopLevel, { props: { lot, ltp: 120 } })
-  expect(wrapper.text()).toContain('110.00')
+  expect(wrapper.get('[aria-label="Edit virtual SL"]').attributes('value')).toBe('110.00')
   expect(wrapper.text()).not.toContain('Not active')
   expect(mocks.saveVirtualStop).not.toHaveBeenCalled()
   await wrapper.get('[aria-label="Increase virtual SL by Rs 1"]').trigger('click')
@@ -47,8 +47,8 @@ it('enables target trailing using the displayed target and removes it without cl
 it('adjusts or removes the independent virtual SL without editing it', async () => {
   const current = { ...lot, virtualStopLoss: 90 }
   const wrapper = mount(VirtualStopLevel, { props: { lot: current } })
-  expect(wrapper.text()).toContain('90.00')
-  expect(wrapper.find('input').exists()).toBe(false)
+  expect(wrapper.get('[aria-label="Edit virtual SL"]').attributes('value')).toBe('90.00')
+  expect(wrapper.find('input').exists()).toBe(true)
   await wrapper.get('[aria-label="Increase virtual SL by Rs 1"]').trigger('click')
   await wrapper.get('[aria-label="Decrease virtual SL by Rs 1"]').trigger('click')
   await wrapper.get('[aria-label="Delete virtual SL"]').trigger('click')
@@ -58,7 +58,7 @@ it('adjusts or removes the independent virtual SL without editing it', async () 
 it('clamps a nonpositive suggested SL to 0.05', async () => {
   stoplossValue.value = 150
   const wrapper = mount(VirtualStopLevel, { props: { lot, ltp: 100 } })
-  expect(wrapper.text()).toContain('0.05')
+  expect(wrapper.get('[aria-label="Edit virtual SL"]').attributes('value')).toBe('0.05')
   await wrapper.get('[aria-label="Decrease virtual SL by Rs 1"]').trigger('click')
   expect(mocks.saveVirtualStop).toHaveBeenCalledWith(lot, 0.05)
 })
@@ -69,8 +69,8 @@ it('uses inverse LTP-based levels for shorts and saves target independently', as
   const short = { ...lot, side: 'SELL' as const }
   const sl = mount(VirtualStopLevel, { props: { lot: short, ltp: 100 } })
   const target = mount(VirtualStopLevel, { props: { lot: short, ltp: 100, level: 'target' } })
-  expect(sl.text()).toContain('110.00')
-  expect(target.text()).toContain('80.00')
+  expect(sl.get('[aria-label="Edit virtual SL"]').attributes('value')).toBe('110.00')
+  expect(target.get('[aria-label="Edit virtual target"]').attributes('value')).toBe('80.00')
   await target.get('[aria-label="Decrease virtual target by Rs 1"]').trigger('click')
   expect(mocks.saveVirtualTarget).toHaveBeenCalledWith(short, 79)
 })

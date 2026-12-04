@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { logRequestError } from '@/api/requestError'
 import { submitStopLossOrder } from './useOrderManagement'
 import { getExchangeSegment, getProductTypeValue, getTransactionType, selectedLots } from './useTradeConfiguration'
@@ -16,7 +16,7 @@ export const stopLossPrices = (ltp: number, points: number, entrySide: string) =
   }
   const isSellStop = getTransactionType(entrySide) === 'B'
   const triggerPrice = Number((isSellStop ? Math.max(ltp - points, 1) : ltp + points).toFixed(2))
-  const limitPrice = Number((triggerPrice + (isSellStop ? -0.5 : 1)).toFixed(2))
+  const limitPrice = Number(Math.max(0.05, triggerPrice - 1).toFixed(2))
   return { triggerPrice, limitPrice }
 }
 
@@ -30,6 +30,8 @@ export const useStopLossOrder = () => {
   const strike = ref<SymbolStrike>({})
   const busy = ref(false)
   const error = ref('')
+  const limitEditing = ref(false)
+  const ltp = ref<number | null>(null)
   const symbolLabel = computed(() => formatTradingSymbol(strike.value.tradingSymbol))
   const quantity = computed(() => Number(lots.value) * lotSize.value)
   let position: BrokerPosition | null = null
@@ -47,8 +49,10 @@ export const useStopLossOrder = () => {
     const limit = Number(limitPrice.value)
     if (!Number.isFinite(trigger) || trigger <= 0) return 'Enter a positive SL trigger price.'
     if (!Number.isFinite(limit) || limit <= 0) return 'Enter a positive SL limit price.'
-    if (getTransactionType(entrySide.value) === 'B' ? limit > trigger : limit < trigger) {
-      return 'SL limit must be below the trigger for SELL, or above it for BUY.'
+    if (getTransactionType(entrySide.value) === 'B') {
+      if (limit >= trigger) return 'SL limit must be below the trigger for SELL protection.'
+    } else if (limit < trigger && Number((trigger - limit).toFixed(2)) !== 1) {
+      return 'SL limit must be above the trigger or exactly 1 point below it.'
     }
     return ''
   })
@@ -56,7 +60,7 @@ export const useStopLossOrder = () => {
     Number.isSafeInteger(quantity.value) && quantity.value > 0 ? '' : 'Enter a positive whole number of contract lots.')
   const valid = computed(() => !busy.value && !error.value && !priceError.value && !lotsError.value)
   const notify = (message: string) => { toastMessage.value = message; showToast.value = true }
-  const prepare = (ltp: number) => {
+  const prepare = (currentLtp: number) => {
     triggerPrice.value = ''
     limitPrice.value = ''
     error.value = ''
@@ -67,9 +71,11 @@ export const useStopLossOrder = () => {
         throw new Error('Contract symbol, lot size, exchange or product is unavailable. Refresh contract data.')
       }
       try {
-        const prices = stopLossPrices(ltp, Number(stoplossValue.value), entrySide.value)
+        const prices = stopLossPrices(currentLtp, Number(stoplossValue.value), entrySide.value)
         triggerPrice.value = prices.triggerPrice
         limitPrice.value = prices.limitPrice
+        ltp.value = Number.isFinite(currentLtp) && currentLtp > 0 ? currentLtp : null
+        limitEditing.value = false
       } catch (cause) {
         logRequestError('Stop-loss default prices unavailable', cause)
         notify('Default stop-loss prices are unavailable. Enter the trigger and limit prices manually.')
@@ -105,6 +111,22 @@ export const useStopLossOrder = () => {
     lots.value = openQuantity / lotSize.value
     prepare(Number(positionLTPs.value[current.tsym] ?? current.lp))
   }
+  watch(triggerPrice, (trigger) => {
+    if (!limitEditing.value) {
+      const triggerValue = Number(trigger)
+      if (Number.isFinite(triggerValue) && triggerValue > 0) {
+        limitPrice.value = Number(Math.max(0.05, triggerValue - 1).toFixed(2))
+      }
+    }
+  })
+  watch(limitEditing, (editing) => {
+    if (!editing) {
+      const triggerValue = Number(triggerPrice.value)
+      if (Number.isFinite(triggerValue) && triggerValue > 0) {
+        limitPrice.value = Number(Math.max(0.05, triggerValue - 1).toFixed(2))
+      }
+    }
+  })
   const submit = async () => {
     if (busy.value) return false
     if (!valid.value) {
@@ -129,5 +151,5 @@ export const useStopLossOrder = () => {
     }
   }
   return { triggerPrice, limitPrice, lots, quantity, entrySide, optionType, strike, symbolLabel,
-    busy, error, priceError, lotsError, valid, open, openPosition, submit }
+    busy, error, priceError, lotsError, valid, open, openPosition, submit, limitEditing, ltp }
 }

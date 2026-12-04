@@ -1,14 +1,20 @@
 <template>
-  <span v-if="row?.kind === 'emergency_exit' && readonly" :title="statusMessage">
+  <span v-if="row?.kind === 'emergency_exit'" :title="statusMessage">
     {{ row.state === 'uncertain' ? 'Exit unconfirmed' : 'Exit pending' }}
   </span>
   <span v-else-if="row?.kind === 'emergency_exit'">{{ formatPrice(value) }}</span>
   <div v-else-if="!readonly && editable && !mixed && riskSyncAvailable && !protectionBusy.has(symbol)" class="risk-level"
     :title="field === 'trigger' ? 'Adjusts the broker SL-LMT trigger' : 'Adjusts the server virtual target'">
     <button class="risk-adjust decrease" :aria-label="`Decrease ${field} by Rs 1`"
+      @pointerdown="startPress(-1)" @pointerup="stopPress" @pointercancel="stopPress" @pointerleave="stopPress"
+      @mousedown="startPress(-1)" @mouseup="stopPress" @mouseleave="stopPress"
       @click="changeBy(-1)">−</button>
-    <span class="risk-number">{{ formatPrice(pendingValue ?? value) }}</span>
+    <input class="risk-number risk-input" type="number" min="0.05" step="0.05"
+      :value="pendingValue ?? value" :aria-label="`Edit ${field}`" :disabled="protectionBusy.has(symbol)"
+      @input="editValue" />
     <button class="risk-adjust increase" :aria-label="`Increase ${field} by Rs 1`"
+      @pointerdown="startPress(1)" @pointerup="stopPress" @pointercancel="stopPress" @pointerleave="stopPress"
+      @mousedown="startPress(1)" @mouseup="stopPress" @mouseleave="stopPress"
       @click="changeBy(1)">+</button>
   </div>
   <span v-else-if="row" :title="statusMessage"
@@ -27,6 +33,7 @@ import { riskSyncAvailable } from '@/stores/globalStore'
 import { changeBrokerLevel } from '@/composables/useBrokerProtection'
 import { brokerLots } from '@/composables/useLotPositions'
 import { formatPrice } from '@/composables/useFormatters'
+import { usePressRepeat } from '@/composables/usePressRepeat'
 const props = defineProps<{ symbol: string; lotId?: string; groupId?: string; memberLotIds?: string[]; field: 'trigger' | 'target'; readonly?: boolean }>()
 const rows = computed(() => {
   if (props.groupId) {
@@ -60,7 +67,8 @@ const scheduleChange = debounce(async (price: number) => {
     pendingValue.value = null
   }
 }, 300)
-onUnmounted(() => scheduleChange.cancel())
+const pressRepeat = usePressRepeat()
+onUnmounted(() => { scheduleChange.cancel(); pressRepeat.stop() })
 const changeBy = (delta: number) => {
   if (value.value == null) return
   const next = Number((Number(pendingValue.value ?? value.value) + delta).toFixed(2))
@@ -69,11 +77,21 @@ const changeBy = (delta: number) => {
     scheduleChange(next)
   }
 }
+const editValue = (event: Event) => {
+  const next = Number((event.target as HTMLInputElement).value)
+  if (next > 0) {
+    pendingValue.value = next
+    scheduleChange(next)
+  }
+}
+const startPress = (delta: number) => pressRepeat.start(() => changeBy(delta))
+const stopPress = () => pressRepeat.stop()
 </script>
 
 <style scoped>
 .risk-level { display: inline-flex; align-items: center; gap: .3rem; white-space: nowrap; }
 .risk-number { padding: 0 .35rem; border: 1px solid var(--bs-secondary-color); border-radius: .2rem; }
+.risk-input { width: 5.25rem; height: 1.35rem; background: transparent; color: inherit; text-align: center; }
 .risk-adjust { padding: 0; width: 1.1rem; height: 1.1rem; line-height: .9rem; border: 1px solid currentColor; border-radius: 50%; background: transparent; }
 .decrease { color: var(--bs-danger); }
 .increase { color: var(--bs-success); }
