@@ -3,7 +3,7 @@
   <!-- Brokers, Broker Status, Total Funds, Utilized Margin & Today's Date -->
   <BrokerComponent v-model:selectedBrokerName="selectedBrokerName" :availableBrokers="availableBrokers"
     :brokerStatus="brokerStatus" :availableBalance="availableBalance" :usedAmount="usedAmount" :usedAmountIsEstimated="usedAmountIsEstimated"
-    :projectedAvailable="projectedAvailable" />
+    :projectedAvailable="projectedAvailable" :projectedAvailableIsEstimated="projectedAvailableIsEstimated" />
 
   <!-- Place Order Form -->
   <section class="row my-3">
@@ -509,7 +509,7 @@
     aria-hidden="true" @hidden.bs.modal="advanceBothOrderSequence">
     <div class="modal-dialog modal-dialog-centered">
       <div class="modal-content">
-        <div class="modal-header">
+        <div class="modal-header order-dialog-header" :class="limitDialogHeaderClass">
           <h1 class="modal-title fs-6" id="PlaceLimitOrderWindowLabel">
             {{ modalTransactionType }} {{ modalOptionType }}: {{ selectedMasterSymbol }} {{
               selectedStrike.strikePrice }} {{ selectedStrike.expiryDate }}
@@ -531,7 +531,7 @@
             <button type="button" class="btn btn-sm fs-6 btn-secondary" data-bs-dismiss="modal">
               Cancel
             </button>
-            <button type="button" class="btn btn-sm fs-6 btn-primary" :disabled="!isValidLimitPrice"
+            <button type="button" class="btn btn-sm fs-6" :class="limitDialogActionClass" :disabled="!isValidLimitPrice"
               data-bs-dismiss="modal" @click="submitLimitOrder">
               Place Order
             </button>
@@ -546,7 +546,7 @@
     aria-labelledby="PlaceLimitOrderWithResetOrderTypeWindowLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
       <div class="modal-content">
-        <div class="modal-header">
+        <div class="modal-header order-dialog-header" :class="limitDialogHeaderClass">
           <h1 class="modal-title fs-6" id="PlaceLimitOrderWithResetOrderTypeWindowLabel">
             {{ modalTransactionType }} {{ modalOptionType }}: {{ selectedMasterSymbol }} {{
               selectedStrike.strikePrice }} {{ selectedStrike.expiryDate }}
@@ -570,7 +570,7 @@
               @click="resetOrderTypeIfNeeded">
               Cancel
             </button>
-            <button type="button" class="btn btn-sm fs-6 btn-primary" :disabled="!isValidLimitPrice"
+            <button type="button" class="btn btn-sm fs-6" :class="limitDialogActionClass" :disabled="!isValidLimitPrice"
               data-bs-dismiss="modal" @click="validateAndPlaceOrder">
               Place Order
             </button>
@@ -583,41 +583,47 @@
   <div class="modal fade" id="PlaceStopLossOrderWindow" tabindex="-1"
     aria-labelledby="PlaceStopLossOrderWindowLabel" aria-hidden="true"
     data-bs-backdrop="static" data-bs-keyboard="false">
-    <div class="modal-dialog modal-dialog-centered modal-sm">
+    <div class="modal-dialog modal-dialog-centered stop-order-dialog">
       <div class="modal-content">
-        <div class="modal-header p-2">
+        <div class="modal-header p-2 order-dialog-header" :class="stopDialogHeaderClass">
           <h1 class="modal-title fs-6" id="PlaceStopLossOrderWindowLabel">
-            {{ stopOrder.entrySide === 'BUY' ? 'SELL' : 'BUY' }} SL: {{ stopOrder.symbolLabel }}
+            {{ stopDialogSide }} SL: {{ stopOrder.symbolLabel }}
           </h1>
-          <span v-if="stopOrder.ltp != null" class="ms-auto me-2 small fw-semibold">
-            LTP: {{ formatPrice(stopOrder.ltp) }}
-          </span>
           <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"
             :disabled="stopOrder.busy"></button>
         </div>
         <form @submit.prevent="submitStopLossOrder">
           <div class="modal-body p-2">
-            <div class="mb-2">
-              <label for="StopLossLots" class="form-label small mb-0">Lots / Quantity</label>
-              <div class="input-group input-group-sm">
-                <input type="number" id="StopLossLots" class="form-control" v-model="stopOrder.lots"
-                  min="1" step="1" :disabled="stopOrder.busy" />
-                <span class="input-group-text">{{ Number.isFinite(stopOrder.quantity) ? stopOrder.quantity : '-' }}</span>
+            <div class="stop-price-row mb-2">
+              <div>
+                <label for="StopLossTriggerPrice" class="form-label small mb-0">SL Trigger Price</label>
+                <input type="number" id="StopLossTriggerPrice" class="form-control form-control-sm" v-model="stopOrder.triggerPrice"
+                  min="0.05" step="0.05" :disabled="stopOrder.busy" />
+              </div>
+              <div>
+                <label for="StopLossLimitPrice" class="form-label small mb-0">SL Limit Price</label>
+                <div class="input-group input-group-sm">
+                  <input type="number" id="StopLossLimitPrice" class="form-control form-control-sm" v-model="stopOrder.limitPrice"
+                    min="0.05" step="0.05" :disabled="stopOrder.busy || !stopOrder.limitEditing" />
+                  <button type="button" class="btn btn-outline-secondary" aria-label="Edit SL limit price"
+                    :disabled="stopOrder.busy" @click="stopOrder.limitEditing = !stopOrder.limitEditing">✎</button>
+                </div>
               </div>
             </div>
-            <div class="mb-2">
-              <label for="StopLossLimitPrice" class="form-label small mb-0">SL Limit Price</label>
-              <div class="input-group input-group-sm">
-                <input type="number" id="StopLossLimitPrice" class="form-control form-control-sm" v-model="stopOrder.limitPrice"
-                  min="0.05" step="0.05" :disabled="stopOrder.busy || !stopOrder.limitEditing" />
-                <button type="button" class="btn btn-outline-secondary" aria-label="Edit SL limit price"
-                  :disabled="stopOrder.busy" @click="stopOrder.limitEditing = !stopOrder.limitEditing">✎</button>
+            <div class="stop-quantity-row">
+              <div>
+                <label for="StopLossLots" class="form-label small mb-0">Lots / Quantity</label>
+                <div class="input-group input-group-sm">
+                  <input type="number" id="StopLossLots" class="form-control" v-model="stopOrder.lots"
+                    min="1" step="1" :disabled="stopOrder.busy" />
+                  <span class="input-group-text">{{ Number.isFinite(stopOrder.quantity) ? stopOrder.quantity : '-' }}</span>
+                </div>
               </div>
-            </div>
-            <div>
-              <label for="StopLossTriggerPrice" class="form-label small mb-0">SL Trigger Price</label>
-              <input type="number" id="StopLossTriggerPrice" class="form-control form-control-sm" v-model="stopOrder.triggerPrice"
-                min="0.05" step="0.05" :disabled="stopOrder.busy" />
+              <div class="stop-ltp text-end">
+                <span class="form-label small mb-0 d-block">Live LTP</span>
+                <strong v-if="stopOrder.ltp != null">{{ formatPrice(stopOrder.ltp) }}</strong>
+                <strong v-else>-</strong>
+              </div>
             </div>
             <div v-if="stopOrder.error || stopOrder.priceError || stopOrder.lotsError" class="text-danger small mt-2" role="alert">
               {{ stopOrder.error || stopOrder.priceError || stopOrder.lotsError }}
@@ -626,7 +632,7 @@
           <div class="modal-footer p-2">
             <button type="button" class="btn btn-sm fs-6 btn-secondary" data-bs-dismiss="modal"
               :disabled="stopOrder.busy">Cancel</button>
-            <button type="submit" class="btn btn-sm fs-6 btn-primary" :disabled="!stopOrder.valid">
+            <button type="submit" class="btn btn-sm fs-6" :class="stopDialogActionClass" :disabled="!stopOrder.valid">
               {{ stopOrder.busy ? 'Submitting…' : 'Place Order' }}
             </button>
           </div>
@@ -762,7 +768,7 @@ import {
 
 // PnL Calculations Composables
 import {
-  netPnl, availableBalance, totalProfit, usedAmount, usedAmountIsEstimated, projectedAvailable,
+  netPnl, availableBalance, totalProfit, usedAmount, usedAmountIsEstimated, projectedAvailable, projectedAvailableIsEstimated,
   totalNetQty,
   totalBuyValue,
   totalSellValue,
@@ -776,6 +782,16 @@ const isServerManaged = usesServerManagedAccount;
 const staleDismissed = ref(false);
 const bothOrdersBusy = ref(false);
 const stopOrder = reactive(useStopLossOrder())
+const limitDialogHeaderClass = computed(() =>
+  String(modalTransactionType.value).toUpperCase() === 'SELL' ? 'order-dialog-sell' : 'order-dialog-buy')
+const limitDialogActionClass = computed(() =>
+  String(modalTransactionType.value).toUpperCase() === 'SELL' ? 'btn-orange' : 'btn-blue')
+const stopDialogSide = computed(() =>
+  stopOrder.entrySide === 'BUY' ? 'SELL' : 'BUY')
+const stopDialogHeaderClass = computed(() =>
+  stopDialogSide.value === 'SELL' ? 'order-dialog-sell' : 'order-dialog-buy')
+const stopDialogActionClass = computed(() =>
+  stopDialogSide.value === 'SELL' ? 'btn-orange' : 'btn-blue')
 const optionOrderValue = (ltp: string | number) => {
   const price = Number(ltp)
   const value = price * selectedQuantity.value
@@ -1010,6 +1026,41 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.order-dialog-header.order-dialog-buy {
+  background: #387ed1;
+  color: #fff;
+  border-bottom: 0;
+}
+.order-dialog-header.order-dialog-sell {
+  background: #ff5722;
+  color: #fff;
+  border-bottom: 0;
+}
+.order-dialog-header .btn-close {
+  filter: invert(1) grayscale(1) brightness(2);
+}
+.btn-blue {
+  background: #387ed1;
+  border-color: #387ed1;
+  color: #fff;
+}
+.btn-orange {
+  background: #ff5722;
+  border-color: #ff5722;
+  color: #fff;
+}
+.stop-order-dialog { max-width: 30rem; }
+.stop-price-row,
+.stop-quantity-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .75rem;
+  align-items: end;
+}
+.stop-ltp {
+  min-width: 0;
+  padding: .35rem .25rem;
+}
 .broker-toast {
   position: fixed;
   top: 1rem;

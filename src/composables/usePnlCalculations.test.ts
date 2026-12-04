@@ -245,6 +245,24 @@ it('returns neutral totals when no supported broker is selected', async () => {
   expect(positionsWithCalculatedProfit.value).toEqual([])
 })
 
+it('uses the broker-reported margin available instead of estimating it', async () => {
+  mockStore.selectedBroker.value = { brokerName: 'Flattrade' }
+  mockStore.fundLimits.value = {
+    cash: '18553.86',
+    payin: '0',
+    marginused: '4895.46',
+    marginavailable: '13658.40'
+  }
+  mockStore.flatTradePositionBook.value = [
+    { tsym: 'NIFTY26DEC23500PE', exch: 'NFO', netqty: '260', netavgprc: '20', lp: '21', rpnl: '991.25' }
+  ]
+  const { availableBalance, usedAmount, projectedAvailable, projectedAvailableIsEstimated } = await loadPnl()
+  expect(availableBalance.value).toBe(13658.4)
+  expect(usedAmount.value).toBe(4895.46)
+  expect(projectedAvailable.value).toBe(13658.4)
+  expect(projectedAvailableIsEstimated.value).toBe(false)
+})
+
 it('uses broker margin and estimates available as funds plus net P&L', async () => {
   mockStore.selectedBroker.value = { brokerName: 'Flattrade' }
   mockStore.fundLimits.value = { cash: '10000', payin: '0', marginused: '200' }

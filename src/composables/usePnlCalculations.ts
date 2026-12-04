@@ -17,6 +17,11 @@ export const availableBalance = computed(() => {
     selectedBroker.value?.brokerName === 'Flattrade' ||
     selectedBroker.value?.brokerName === 'Shoonya'
   ) {
+    for (const field of ['marginavailable', 'margin_available', 'marginAvail']) {
+      const raw = fundLimits.value[field]
+      const marginAvailable = Number(raw)
+      if (raw != null && raw !== '' && Number.isFinite(marginAvailable)) return marginAvailable
+    }
     const cash = Number(fundLimits.value.cash) || 0
     const payin = Number(fundLimits.value.payin) || 0
     const marginUsed = Number(fundLimits.value.marginused) || 0
@@ -229,6 +234,11 @@ export const totalBrokerage = computed(() => tradingCharges.value.brokerage)
 export const totalTradingCharges = computed(() => tradingCharges.value.total)
 export const netPnl = computed(() => roundToPaise(totalProfit.value - totalTradingCharges.value))
 export const projectedAvailable = computed(() => {
+  for (const field of ['marginavailable', 'margin_available', 'marginAvail']) {
+    const raw = fundLimits.value[field]
+    const marginAvailable = Number(raw)
+    if (raw != null && raw !== '' && Number.isFinite(marginAvailable)) return roundToPaise(marginAvailable)
+  }
   if (availableBalance.value == null ||
       fundLimits.value.cash == null || fundLimits.value.cash === '' ||
       !Number.isFinite(Number(fundLimits.value.cash)) ||
@@ -236,6 +246,12 @@ export const projectedAvailable = computed(() => {
     return null
   }
   return roundToPaise(availableBalance.value + netPnl.value)
+})
+export const projectedAvailableIsEstimated = computed(() => {
+  if (!['Flattrade', 'Shoonya'].includes(selectedBroker.value?.brokerName)) return true
+  return !['marginavailable', 'margin_available', 'marginAvail'].some(field =>
+    fundLimits.value[field] != null && fundLimits.value[field] !== '' &&
+    Number.isFinite(Number(fundLimits.value[field])))
 })
 export const totalBuyValue = computed(() => {
   if (selectedBroker.value?.brokerName === 'Flattrade') {

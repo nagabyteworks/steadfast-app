@@ -56,11 +56,7 @@ export const fetchFundLimit = async () => {
           FLATTRADE_CLIENT_ID: selectedBroker.value.clientId
         }
       })
-      fundLimits.value = {
-        cash: response.data.cash,
-        payin: response.data.payin,
-        marginused: response.data.marginused
-      }
+      fundLimits.value = { ...response.data }
     } else if (selectedBroker.value?.brokerName === 'Shoonya') {
       const SHOONYA_API_TOKEN = localStorage.getItem('SHOONYA_API_TOKEN')
       if (!SHOONYA_API_TOKEN) {
@@ -73,12 +69,7 @@ export const fetchFundLimit = async () => {
         }
       })
       // Make sure the response data has the correct structure
-      fundLimits.value = {
-        cash: response.data.cash,
-        payin: response.data.payin,
-        marginused: response.data.marginused
-        // Add any other relevant fields from the Shoonya response
-      }
+      fundLimits.value = { ...response.data }
     } else {
       throw new Error('Unsupported broker')
     }

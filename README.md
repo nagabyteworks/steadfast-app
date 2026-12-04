@@ -22,7 +22,13 @@ Virtual stop-loss and target levels are enabled by default for server-managed en
 
 SL-LMT trigger edits are debounced before reaching the server. The stop-loss order dialog shows live LTP, sets the limit price to trigger minus one point by default, and disables manual limit editing until the edit icon is used.
 
+Limit-order dialogs use blue styling for Buy actions and orange styling for Sell actions. SL-LMT dialogs use the same side color and place trigger and limit prices in the first row, with lots/quantity on the left and live LTP on the right in the second row.
+
 Closed lot groups remain visible briefly after closure and are hidden from the desktop and mobile position tables after 10 seconds.
+
+## Broker fund display
+
+Broker-provided margin fields are used directly. `marginavailable` is displayed as Available and `marginused` as Used when present. The app only estimates Available by adding net P&L to fallback cash/payin funds when the broker does not return margin available.
 
 # Join Our Telegram Channel
 

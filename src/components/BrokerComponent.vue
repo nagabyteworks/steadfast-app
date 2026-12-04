@@ -25,8 +25,8 @@
                 <small class="text-muted">{{ usedAmountIsEstimated ? 'Used (est.)' : 'Used' }}</small>
                 <span class="ms-1 fw-bold">{{ usedAmount == null ? 'N/A' : '₹' + usedAmount.toLocaleString('en-IN', { maximumFractionDigits: 2 }) }}</span>
             </span>
-            <span class="ms-3" title="Estimate: Funds + net P&amp;L; actual broker balance can differ">
-                <small class="text-muted">Available (est.)</small>
+            <span class="ms-3" :title="projectedAvailableIsEstimated ? 'Estimate: Funds + net P&amp;L; actual broker balance can differ' : 'Broker-reported margin available'">
+                <small class="text-muted">{{ projectedAvailableIsEstimated ? 'Available (est.)' : 'Available' }}</small>
                 <span class="ms-1 fw-bold">{{ projectedAvailable == null ? 'N/A' : '₹' + projectedAvailable.toLocaleString('en-IN', { maximumFractionDigits: 2 }) }}</span>
             </span>
         </div>
@@ -40,7 +40,7 @@ import { updateSelectedBrokerOnServer } from '../api/broker';
 import type { BrokerAccount } from '@/types/domain'
 import { brokerConnectionColor } from '@/composables/useBrokerFunctions'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
     selectedBrokerName?: string;
     availableBrokers: BrokerAccount[];
     brokerStatus?: string;
@@ -48,7 +48,10 @@ const props = defineProps<{
     usedAmount?: number | null;
     usedAmountIsEstimated?: boolean;
     projectedAvailable?: number | null;
-}>();
+    projectedAvailableIsEstimated?: boolean;
+}>(), {
+  projectedAvailableIsEstimated: true
+});
 
 const emit = defineEmits<{
     'update:selectedBrokerName': [value: string];
