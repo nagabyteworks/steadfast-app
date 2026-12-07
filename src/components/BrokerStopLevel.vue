@@ -2,25 +2,21 @@
   <span v-if="row?.kind === 'emergency_exit'" :title="statusMessage">
     {{ row.state === 'uncertain' ? 'Exit unconfirmed' : 'Exit pending' }}
   </span>
-  <span v-else-if="row?.kind === 'emergency_exit'">{{ formatPrice(value) }}</span>
-  <div v-else-if="!readonly && editable && !mixed && riskSyncAvailable && !protectionBusy.has(symbol)" class="risk-level"
-    :title="field === 'trigger' ? 'Adjusts the broker SL-LMT trigger' : 'Adjusts the server virtual target'">
-    <button class="risk-adjust decrease" :aria-label="`Decrease ${field} by Rs 1`"
+  <div v-else-if="row" class="risk-level" :title="statusMessage">
+    <button class="risk-adjust decrease" :aria-label="`Decrease ${field} by Rs 1`" :disabled="disabled"
       @pointerdown="startPress(-1)" @pointerup="stopPress" @pointercancel="stopPress" @pointerleave="stopPress"
       @mousedown="startPress(-1)" @mouseup="stopPress" @mouseleave="stopPress"
       @click="changeBy(-1)">−</button>
-    <input class="risk-number risk-input" type="number" min="0.05" step="0.05"
-      :value="pendingValue ?? value" :aria-label="`Edit ${field}`" :disabled="protectionBusy.has(symbol)"
+    <span v-if="mixed">Mixed</span>
+    <input v-else class="risk-number risk-input" type="number" min="0.05" step="0.05"
+      :value="pendingValue ?? value" :aria-label="`Edit ${field}`" :disabled="disabled"
       @input="editValue" />
-    <button class="risk-adjust increase" :aria-label="`Increase ${field} by Rs 1`"
+    <button class="risk-adjust increase" :aria-label="`Increase ${field} by Rs 1`" :disabled="disabled"
       @pointerdown="startPress(1)" @pointerup="stopPress" @pointercancel="stopPress" @pointerleave="stopPress"
       @mousedown="startPress(1)" @mouseup="stopPress" @mouseleave="stopPress"
       @click="changeBy(1)">+</button>
+    <small v-if="!confirmed" class="text-warning">{{ row.state === 'uncertain' ? 'Check broker' : 'Pending' }}</small>
   </div>
-  <span v-else-if="row" :title="statusMessage"
-    :aria-label="`${field === 'trigger' ? 'Stop-loss' : 'Target'} ${mixed ? 'varies' : value ?? 'unavailable'}; ${statusMessage}`">
-    {{ mixed ? 'Mixed' : formatPrice(value) }}
-  </span>
   <span v-else>{{ formatPrice(value) }}</span>
 </template>
 
@@ -57,8 +53,11 @@ const value = computed(() => {
   return rows.value.find(item => item[props.field] != null)?.[props.field] ?? lot.value?.[field] ?? null
 })
 const statusMessage = computed(() =>
-  row.value?.message || `Broker SL-LMT ${row.value?.state}; awaiting confirmation`)
-const editable = computed(() => confirmed.value)
+  row.value?.message || (!riskSyncAvailable.value ? 'Refresh protection status before editing'
+    : confirmed.value ? 'Adjusts the confirmed broker SL-LMT trigger'
+    : `Broker SL-LMT ${row.value?.state}; awaiting confirmation`))
+const disabled = computed(() => props.readonly || !confirmed.value || mixed.value ||
+  !riskSyncAvailable.value || protectionBusy.value.has(props.symbol))
 const pendingValue = ref<number | null>(null)
 const scheduleChange = debounce(async (price: number) => {
   try {
@@ -70,7 +69,7 @@ const scheduleChange = debounce(async (price: number) => {
 const pressRepeat = usePressRepeat()
 onUnmounted(() => { scheduleChange.cancel(); pressRepeat.stop() })
 const changeBy = (delta: number) => {
-  if (value.value == null) return
+  if (disabled.value || value.value == null) return
   const next = Number((Number(pendingValue.value ?? value.value) + delta).toFixed(2))
   if (next > 0) {
     pendingValue.value = next
@@ -78,6 +77,7 @@ const changeBy = (delta: number) => {
   }
 }
 const editValue = (event: Event) => {
+  if (disabled.value) return
   const next = Number((event.target as HTMLInputElement).value)
   if (next > 0) {
     pendingValue.value = next

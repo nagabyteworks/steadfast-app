@@ -446,8 +446,7 @@ const anyGroupStop = (lot, position) => {
         stopsFor(position.tsym).find(item => members.has(item.lotId))
 }
 const groupStopVisible = (lot, position) => {
-    const row = anyGroupStop(lot, position)
-    return row?.kind === 'emergency_exit' || row?.state === 'armed' && row.orderId ? row : null
+    return anyGroupStop(lot, position)
 }
 const pendingGroupStop = (lot, position) => {
     if (!lot?.groupId) return null
