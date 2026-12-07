@@ -11,6 +11,7 @@
                     <th scope="col">Price</th>
                     <th scope="col">Time</th>
                     <th scope="col">Status & Reason</th>
+                    <th scope="col">Actions</th>
                 </tr>
             </thead>
             <tbody>
@@ -33,6 +34,8 @@
                             }">
                                 {{ item.order.status }} {{ item.order.rejreason }}
                             </td>
+                            <td><PendingOrderEditor v-if="isPendingOrder(item.order.status)"
+                                :order="item.order" :broker-name="selectedBroker.brokerName" /></td>
                         </tr>
                         <tr v-if="item.trade && !props.pendingOnly">
                             <td>Trade</td>
@@ -48,11 +51,12 @@
                             <td class="text-success">
                                 {{ item.trade.stat === 'Ok' ? 'EXECUTED' : item.trade.stat }}
                             </td>
+                            <td></td>
                         </tr>
                     </template>
                 </template>
                 <tr v-else>
-                    <td colspan="7" class="text-center">
+                    <td colspan="8" class="text-center">
                         {{ props.pendingOnly ? 'No active orders' : 'No orders or trades' }}
                         on selected broker {{ selectedBroker.brokerName }}
                     </td>
@@ -102,6 +106,8 @@
                         <span>Reason:</span>
                         <strong class="text-danger ms-2 text-end w-100">{{ item.order.rejreason }}</strong>
                     </div>
+                    <PendingOrderEditor v-if="isPendingOrder(item.order.status)"
+                        :order="item.order" :broker-name="selectedBroker.brokerName" />
                 </template>
                 <template v-if="item.trade && !props.pendingOnly">
                     <h6 class="mb-2">Trade</h6>
@@ -146,6 +152,7 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import PendingOrderEditor from './PendingOrderEditor.vue'
 import type { BrokerAccount, BrokerOrder } from '@/types/domain'
 import { formatTradingSymbol, formatTime } from '@/composables/useFormatters';
 

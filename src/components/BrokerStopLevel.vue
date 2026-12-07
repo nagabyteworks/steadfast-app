@@ -57,7 +57,7 @@ const statusMessage = computed(() =>
     : confirmed.value ? 'Adjusts the confirmed broker SL-LMT trigger'
     : `Broker SL-LMT ${row.value?.state}; awaiting confirmation`))
 const disabled = computed(() => props.readonly || !confirmed.value || mixed.value ||
-  !riskSyncAvailable.value || protectionBusy.value.has(props.symbol))
+  !riskSyncAvailable.value || protectionBusy.value.has(props.symbol) || lot.value?.virtualTrailPendingStop != null)
 const pendingValue = ref<number | null>(null)
 const scheduleChange = debounce(async (price: number) => {
   try {

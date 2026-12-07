@@ -10,12 +10,14 @@ export const fetchLots = async (symbol = null) => (
 export const syncLots = async () => (await axios.post(`${endpoint}/sync`)).data
 export const updateLotProtection = async (lotId, patch) =>
   (await axios.patch(`${endpoint}/${encodeURIComponent(lotId)}/protection`, patch)).data
-export const updateVirtualStop = async (lotId: string, value: number | null) =>
-  (await axios.patch(`${endpoint}/${encodeURIComponent(lotId)}/virtual-stop`, { value })).data
+export const updateVirtualStop = async (lotId: string, value: number | null, orderId?: string) =>
+  (await axios.patch(`${endpoint}/${encodeURIComponent(lotId)}/virtual-stop`, { value, ...(orderId && { orderId }) })).data
 export const updateVirtualTarget = async (lotId: string, value: number | null) =>
   (await axios.patch(`${endpoint}/${encodeURIComponent(lotId)}/virtual-target`, { value })).data
-export const updateVirtualTrailing = async (lotId: string, value: number | null, target?: number) =>
-  (await axios.patch(`${endpoint}/${encodeURIComponent(lotId)}/virtual-trailing`, { value, target })).data
+export const updateVirtualTrailing = async (lotId: string, value: number | null, target?: number, orderId?: string) =>
+  (await axios.patch(`${endpoint}/${encodeURIComponent(lotId)}/virtual-trailing`, { value, target, ...(orderId && { orderId }) })).data
+export const linkLotBrokerStop = async (lotId: string, orderId: string) =>
+  (await axios.patch(`${endpoint}/${encodeURIComponent(lotId)}/broker-stop`, { orderId })).data
 export const exitLot = async (lotId, ltp, lots?: number) =>
   (await axios.post(`${endpoint}/${encodeURIComponent(lotId)}/exit`, {
     ...(ltp ? { ltp } : {}), ...(lots == null ? {} : { lots })

@@ -103,10 +103,9 @@
                             <BrokerStopLevel v-if="managed && lot.serverOwned && groupStopVisible(lot, position)"
                                 :symbol="position.tsym" :lot-id="lot.lotId" :group-id="lot.groupId"
                                 :member-lot-ids="lot.groupLotIds" field="trigger" />
-                            <span v-else-if="pendingGroupStop(lot, position)"
-                                class="fw-semibold text-success">
-                                {{ formatPrice(pendingGroupStop(lot, position).trgprc) }}
-                            </span>
+                            <PendingOrderEditor v-else-if="pendingGroupStop(lot, position)" compact
+                                :order="pendingGroupStop(lot, position)" :broker-name="brokerAccount?.brokerName || ''"
+                                :lot-id="lot.serverOwned ? lot.groupLotIds?.[0] || lot.lotId : undefined" />
                             <button v-else-if="lot.remainingQuantity > 0" type="button" class="btn btn-outline-success btn-xs"
                                 :aria-label="'Place SL-LMT for group ' + lot.groupId"
                                 @click="$emit('place-stop-order', position, lot.remainingQuantity, lot.groupId)">+</button>
@@ -245,10 +244,9 @@
                             <BrokerStopLevel v-if="managed && lot.serverOwned && groupStopVisible(lot, position)"
                                 :symbol="position.tsym" :lot-id="lot.lotId" :group-id="lot.groupId"
                                 :member-lot-ids="lot.groupLotIds" field="trigger" />
-                            <span v-else-if="pendingGroupStop(lot, position)"
-                                class="fw-semibold text-success">
-                                {{ formatPrice(pendingGroupStop(lot, position).trgprc) }}
-                            </span>
+                            <PendingOrderEditor v-else-if="pendingGroupStop(lot, position)" compact
+                                :order="pendingGroupStop(lot, position)" :broker-name="brokerAccount?.brokerName || ''"
+                                :lot-id="lot.serverOwned ? lot.groupLotIds?.[0] || lot.lotId : undefined" />
                             <button v-else-if="lot.remainingQuantity > 0" type="button" class="btn btn-outline-success btn-xs text-nowrap"
                                 :aria-label="'Place SL-LMT for group ' + lot.groupId"
                                 @click="$emit('place-stop-order', position, lot.remainingQuantity, lot.groupId)">SL-LMT +</button>
@@ -325,6 +323,7 @@ import { formatTradingSymbol, formatPrice } from '@/composables/useFormatters';
 import { flatOrderBook, shoonyaOrderBook, positionLTPs, selectedBroker as brokerAccount,
     pendingManualStopGroups, manualStopOrderGroupKey } from '@/stores/globalStore'
 import BrokerStopLevel from './BrokerStopLevel.vue'
+import PendingOrderEditor from './PendingOrderEditor.vue'
 import VirtualStopLevel from './VirtualStopLevel.vue'
 import { usesServerManagedAccount } from '@/config/profile'
 const managed = computed(() => usesServerManagedAccount && props.selectedBroker.brokerName === 'Flattrade')
@@ -452,14 +451,15 @@ const pendingGroupStop = (lot, position) => {
     if (!lot?.groupId) return null
     const broker = brokerAccount.value?.brokerName
     const account = brokerAccount.value?.clientId
+    if (!account) return null
     const orders = broker === 'Flattrade' ? flatOrderBook.value : broker === 'Shoonya' ? shoonyaOrderBook.value : []
     return orders.find(order =>
         String(order.tsym || '') === position.tsym &&
         String(order.prctyp || '').toUpperCase() === 'SL-LMT' &&
         ['OPEN', 'PENDING', 'TRIGGER_PENDING', 'PARTIALLY FILLED'].includes(String(order.status || '').toUpperCase()) &&
-        (account ? pendingManualStopGroups.value[
+        pendingManualStopGroups.value[
             manualStopOrderGroupKey(broker, account, String(order.norenordno || ''))
-        ] === lot.groupId : true)
+        ] === lot.groupId
     ) || null
 }
 const lotsMismatch = (position) => managed.value && Number(position.netqty) !== 0 &&

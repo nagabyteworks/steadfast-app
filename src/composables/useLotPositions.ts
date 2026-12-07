@@ -16,6 +16,7 @@ import { logRequestError } from '@/api/requestError'
 import { syncRiskRules } from '@/composables/useRiskManagement'
 import { ownsLot, protectionBusy, stopFor, stopForGroup } from '@/stores/brokerProtection'
 import { placeOrderForPosition } from './useOrderManagement'
+import { associatedManualStop } from './usePendingOrderEdits'
 
 export const brokerLots = ref([])
 let latestRead = 0
@@ -344,24 +345,42 @@ const saveVirtualLevel = async (lot, value: number | null, level: 'stop' | 'targ
   ++latestRead
   try {
     const id = lot.groupLotIds?.[0] ?? lot.lotId
+    const orderId = associatedManualStop(lot)
     const response = level === 'trailing'
-      ? await updateVirtualTrailing(id, value, target)
-      : await (level === 'stop' ? updateVirtualStop : updateVirtualTarget)(id, value)
+      ? await updateVirtualTrailing(id, value, target, orderId)
+      : level === 'stop' ? await updateVirtualStop(id, value, orderId) : await updateVirtualTarget(id, value)
     if (!Array.isArray(response.lots)) throw new Error('Virtual level acknowledgement is incomplete.')
     ++latestRead
     const updated = new Map(response.lots.map(item => [item.lotId, item]))
     brokerLots.value = brokerLots.value.map(item => updated.get(item.lotId) ?? item)
     await syncRiskRules()
+    if (level === 'stop' && value != null) {
+      await refreshBrokerLots()
+      notify(response.lots.some(item => item.virtualTrailPendingStop != null)
+        ? 'SL update submitted; awaiting confirmation of the corresponding broker SL-LMT.'
+        : response.brokerSynchronized ? 'Virtual SL and broker trigger are synchronized.'
+        : 'Virtual SL saved. No linked broker SL-LMT was available; verify protection.')
+    }
     if (level === 'target' && value != null) {
       notify('Virtual target saved. Monitoring requires the broker stream; manage pending broker stops to prevent a reversal.')
     }
     if (level === 'trailing') {
       notify(value == null
         ? 'Target trailing disabled. The fixed target exit remains active and may trigger immediately.'
-        : 'Target trailing enabled. Verify your SL; manually placed SL-LMT orders must be updated by you.')
+        : 'Target trailing enabled. Linked group SL-LMT orders follow the virtual SL after broker confirmation.')
     }
   } catch (error) {
-    notify(error.response?.data?.message || error.message || 'Unable to update virtual level.')
+    const message = error.response?.data?.message || error.message || 'Unable to update virtual level.'
+    notify(message)
+    if (level !== 'target') {
+      try {
+        await syncRiskRules()
+        await refreshBrokerLots()
+      } catch (refreshError) {
+        logRequestError('Unable to refresh protection after a virtual-level error', refreshError)
+        notify(`${message} Unable to refresh protection; check broker status before retrying.`)
+      }
+    }
   } finally {
     protectionBusy.value.delete(lot.symbol)
     virtualWrites--

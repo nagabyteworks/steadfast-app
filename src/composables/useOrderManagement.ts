@@ -2,6 +2,7 @@ import { usesServerManagedAccount } from '@/config/profile'
 import axios from 'axios'
 import qs from 'qs'
 import { logRequestError } from '@/api/requestError'
+import { brokerLots } from '@/composables/useLotPositions'
 
 // Global State
 import {
@@ -164,11 +165,19 @@ export const submitStopLossOrder = async (details: {
     const brokerPath = broker === 'Flattrade' ? 'flattrade' : 'shoonya'
     const payload = broker === 'Flattrade' && details.lotSize ? { ...order, lotSize: String(details.lotSize) } : order
     const credential = localStorage.getItem(broker === 'Flattrade' ? 'FLATTRADE_API_TOKEN' : 'SHOONYA_API_TOKEN')
+    const groupMembers = broker === 'Flattrade' && details.groupId
+      ? brokerLots.value.filter(lot => (lot.entryOrderId || `legacy:${lot.lotId}`) === details.groupId &&
+          lot.symbol === details.strike.tradingSymbol && lot.exchange === details.exchange &&
+          lot.productType === order.prd && lot.remainingQuantity > 0)
+      : []
+    const groupLot = groupMembers.reduce((sum, lot) => sum + lot.remainingQuantity, 0) === details.quantity
+      ? groupMembers[0] : undefined
     requestInFlight = true
     const response = await axios.post(`${BASE_URL}/${brokerPath}/placeOrder`,
       qs.stringify(payload), {
         headers: {
           ...(!usesServerManagedAccount && { Authorization: `Bearer ${credential}` }),
+          ...(groupLot && { 'X-Steadfast-Lot-Id': groupLot.lotId }),
           'Content-Type': 'application/x-www-form-urlencoded'
         }
       })

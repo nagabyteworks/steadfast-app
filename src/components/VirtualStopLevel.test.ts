@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import VirtualStopLevel from './VirtualStopLevel.vue'
 import { stoplossValue, targetValue, targetTrailValue } from '@/stores/globalStore'
@@ -11,7 +11,10 @@ vi.mock('@/composables/useLotPositions', () => mocks)
 const lot = { symbol: 'NIFTYCE', lotId: 'L1', side: 'BUY' as const,
   entryAveragePrice: 100, virtualStopLoss: null as number | null }
 
+beforeEach(() => vi.useFakeTimers())
 afterEach(() => {
+  vi.clearAllTimers()
+  vi.useRealTimers()
   mocks.saveVirtualStop.mockReset()
   mocks.saveVirtualTarget.mockReset()
   mocks.saveVirtualTrailing.mockReset()
@@ -28,6 +31,7 @@ it('shows an inactive LTP-based SL and activates it only on adjustment', async (
   expect(wrapper.text()).not.toContain('Not active')
   expect(mocks.saveVirtualStop).not.toHaveBeenCalled()
   await wrapper.get('[aria-label="Increase virtual SL by Rs 1"]').trigger('click')
+  await vi.advanceTimersByTimeAsync(300)
   expect(mocks.saveVirtualStop).toHaveBeenCalledWith(lot, 111)
 })
 
@@ -44,14 +48,18 @@ it('enables target trailing using the displayed target and removes it without cl
   expect(mocks.saveVirtualTrailing).toHaveBeenLastCalledWith(active, null)
 })
 
-it('adjusts or removes the independent virtual SL without editing it', async () => {
+it('debounces virtual SL adjustments and removes it without a delayed resurrection', async () => {
   const current = { ...lot, virtualStopLoss: 90 }
   const wrapper = mount(VirtualStopLevel, { props: { lot: current } })
   expect(wrapper.get('[aria-label="Edit virtual SL"]').attributes('value')).toBe('90.00')
   expect(wrapper.find('input').exists()).toBe(true)
   await wrapper.get('[aria-label="Increase virtual SL by Rs 1"]').trigger('click')
+  await vi.advanceTimersByTimeAsync(300)
   await wrapper.get('[aria-label="Decrease virtual SL by Rs 1"]').trigger('click')
+  await vi.advanceTimersByTimeAsync(300)
+  await wrapper.get('[aria-label="Edit virtual SL"]').setValue(100)
   await wrapper.get('[aria-label="Delete virtual SL"]').trigger('click')
+  await vi.advanceTimersByTimeAsync(300)
   expect(mocks.saveVirtualStop.mock.calls).toEqual([[current, 91], [current, 89], [current, null]])
 })
 
@@ -60,6 +68,7 @@ it('clamps a nonpositive suggested SL to 0.05', async () => {
   const wrapper = mount(VirtualStopLevel, { props: { lot, ltp: 100 } })
   expect(wrapper.get('[aria-label="Edit virtual SL"]').attributes('value')).toBe('0.05')
   await wrapper.get('[aria-label="Decrease virtual SL by Rs 1"]').trigger('click')
+  await vi.advanceTimersByTimeAsync(300)
   expect(mocks.saveVirtualStop).toHaveBeenCalledWith(lot, 0.05)
 })
 
@@ -79,4 +88,28 @@ it('does not activate a suggested level without valid LTP', async () => {
   const wrapper = mount(VirtualStopLevel, { props: { lot } })
   expect(wrapper.get('[aria-label="Increase virtual SL by Rs 1"]').attributes('disabled')).toBeDefined()
   expect(mocks.saveVirtualStop).not.toHaveBeenCalled()
+})
+
+it('coalesces typed and repeated SL adjustments into the latest value after 300ms', async () => {
+  const current = { ...lot, virtualStopLoss: 90 }
+  const wrapper = mount(VirtualStopLevel, { props: { lot: current } })
+  await wrapper.get('[aria-label="Edit virtual SL"]').setValue(94)
+  await wrapper.get('[aria-label="Increase virtual SL by Rs 1"]').trigger('click')
+  await wrapper.get('[aria-label="Increase virtual SL by Rs 1"]').trigger('click')
+  await vi.advanceTimersByTimeAsync(299)
+  expect(mocks.saveVirtualStop).not.toHaveBeenCalled()
+  expect(wrapper.get('input').element.value).toBe('96.00')
+  await vi.advanceTimersByTimeAsync(1)
+  expect(mocks.saveVirtualStop.mock.calls).toEqual([[current, 96]])
+  wrapper.unmount()
+})
+
+it('shows the requested SL as pending without allowing a second broker modification', () => {
+  const current = { ...lot, virtualStopLoss: 90, virtualTrailPendingStop: 95 }
+  const wrapper = mount(VirtualStopLevel, { props: { lot: current } })
+  expect(wrapper.get('input').element.value).toBe('95.00')
+  expect(wrapper.get('[aria-label="SL update awaiting broker confirmation"]').text()).toBe('Pending')
+  expect(wrapper.get('[aria-label="Increase virtual SL by Rs 1"]').attributes('disabled')).toBeDefined()
+  expect(mocks.saveVirtualStop).not.toHaveBeenCalled()
+  wrapper.unmount()
 })

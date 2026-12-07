@@ -1,8 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import {
-  currentTime, flatTradePositionBook, flatTradeBook, positionLTPs, selectedBroker, showToast, toastMessage
+  currentTime, flatTradePositionBook, flatTradeBook, flatOrderBook, pendingManualStopGroups, manualStopOrderGroupKey,
+  positionLTPs, selectedBroker, showToast, toastMessage
 } from '@/stores/globalStore'
-import { brokerLots, deriveLotPositions, exitableLotCount, groupedLotPositionsBySymbol, refreshVirtualLevels, saveLotProtection, saveVirtualTarget, saveVirtualTrailing, exitSingleLot } from './useLotPositions'
+import { brokerLots, deriveLotPositions, exitableLotCount, groupedLotPositionsBySymbol, refreshVirtualLevels, saveLotProtection, saveVirtualStop, saveVirtualTarget, saveVirtualTrailing, exitSingleLot } from './useLotPositions'
 import { placeOrderForPosition } from './useOrderManagement'
 vi.mock('./useOrderManagement', () => ({ placeOrderForPosition: vi.fn() }))
 vi.mock('./useRiskManagement', () => ({ syncRiskRules: vi.fn() }))
@@ -17,7 +18,7 @@ vi.mock('@/api/lots', () => ({
   exitLots: vi.fn(),
   exitLot: vi.fn()
 }))
-import { fetchLots, updateLotProtection, updateVirtualTarget, updateVirtualTrailing, exitLot } from '@/api/lots'
+import { fetchLots, updateLotProtection, updateVirtualStop, updateVirtualTarget, updateVirtualTrailing, exitLot } from '@/api/lots'
 
 const position = { tsym: 'NIFTYCE', netqty: '150', exch: 'NFO', prd: 'M', lp: 105, ls: 75 }
 const lot = (lotId: string, overrides = {}) => ({
@@ -30,6 +31,8 @@ afterEach(() => {
   brokerLots.value = []
   flatTradePositionBook.value = []
   flatTradeBook.value = []
+  flatOrderBook.value = []
+  pendingManualStopGroups.value = {}
   positionLTPs.value = {}
   selectedBroker.value = null
   showToast.value = false
@@ -66,8 +69,23 @@ it('saves target trailing for the group and keeps its acknowledged state', async
   brokerLots.value = [member]
   vi.mocked(updateVirtualTrailing).mockResolvedValue({ lots: [{ ...member, virtualTarget: 120, virtualTargetTrailStep: 10 }] })
   await saveVirtualTrailing({ ...member, groupLotIds: ['L1', 'L2'] }, 10, 120)
-  expect(updateVirtualTrailing).toHaveBeenCalledWith('L1', 10, 120)
+  expect(updateVirtualTrailing).toHaveBeenCalledWith('L1', 10, 120, undefined)
   expect(brokerLots.value[0].virtualTargetTrailStep).toBe(10)
+})
+
+it('sends the explicitly associated manual order ID with a virtual SL update', async () => {
+  const member = lot('L1', { groupId: 'ENTRY-1' })
+  selectedBroker.value = { brokerName: 'Flattrade', clientId: 'test' }
+  flatOrderBook.value = [{ norenordno: 'manual', tsym: 'NIFTYCE', prctyp: 'SL-LMT', status: 'TRIGGER_PENDING' }]
+  pendingManualStopGroups.value[manualStopOrderGroupKey('Flattrade', 'test', 'manual')] = 'ENTRY-1'
+  brokerLots.value = [member]
+  vi.mocked(updateVirtualStop).mockResolvedValue({ lots: [{ ...member, virtualStopLoss: 90, virtualTrailPendingStop: 95 }] })
+  vi.mocked(fetchLots).mockResolvedValue({ lots: [{ ...member, virtualStopLoss: 90, virtualTrailPendingStop: 95 }] })
+  await saveVirtualStop(member, 95)
+  expect(updateVirtualStop).toHaveBeenCalledWith('L1', 95, 'manual')
+  expect(brokerLots.value[0].virtualStopLoss).toBe(90)
+  expect(brokerLots.value[0].virtualTrailPendingStop).toBe(95)
+  expect(toastMessage.value).toContain('awaiting confirmation')
 })
 
 it('refreshes after a WebSocket notification received during a virtual-level write', async () => {
