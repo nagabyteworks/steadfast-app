@@ -119,7 +119,8 @@ export const prepareOrderPayload = (
         !Number.isFinite(stopOrder.limitPrice) || stopOrder.limitPrice <= 0 ||
         (getTransactionType(transactionType) === 'S'
           ? stopOrder.limitPrice > stopOrder.triggerPrice
-          : stopOrder.limitPrice < stopOrder.triggerPrice)) {
+          : stopOrder.limitPrice < stopOrder.triggerPrice &&
+            Number((stopOrder.triggerPrice - stopOrder.limitPrice).toFixed(2)) !== 1)) {
       throw new Error('Invalid stop-loss limit or trigger price')
     }
     Object.assign(commonPayload, {
@@ -229,8 +230,10 @@ export const placeOrder = async (transactionType, drvOptionType, stopOrder?: { t
     if (!Number.isFinite(Number(targetValue.value)) || Number(targetValue.value) <= 0) {
       throw new Error('Target must be greater than zero points')
     }
-    if (!Number.isFinite(Number(targetTrailValue.value)) || Number(targetTrailValue.value) <= 0) {
-      throw new Error('Target trailing step must be greater than zero points')
+    const trailPoints = Number(targetTrailValue.value)
+    if (!Number.isFinite(trailPoints) || trailPoints < 0.01 ||
+        Math.abs(trailPoints * 100 - Math.round(trailPoints * 100)) > 1e-6) {
+      throw new Error('Target trailing step must be greater than zero and specified in paise')
     }
 
     const instrument = quantities.value[selectedMasterSymbol.value]

@@ -34,6 +34,13 @@ import { subscribeToLTP } from '@/composables/useMarketData'
 // WebSocket Composables
 import { subscribeToOptions, subscribeToPositionLTPs } from '@/composables/useWebSocket'
 
+const brokerBook = (data, name: string) => {
+  if (Array.isArray(data)) return data
+  if (data?.stat === 'Not_Ok' &&
+      /^(?:no data|error occurred\s*:\s*5\s*"no data")$/i.test(data.emsg?.trim() || '')) return []
+  throw new Error(`${name} is unavailable. Check broker connection and retry.`)
+}
+
 export const updateFundLimits = async () => {
   await fetchFundLimit()
   // console.log('Updated Fund Limits:', fundLimits.value);
@@ -104,8 +111,10 @@ export const fetchFlattradeOrdersTradesBook = async () => {
       }
     })
 
-    flatOrderBook.value = response.data.orderBook
-    flatTradeBook.value = response.data.tradeBook
+    const orders = brokerBook(response.data?.orderBook, 'Order book')
+    const trades = brokerBook(response.data?.tradeBook, 'Trade book')
+    flatOrderBook.value = orders
+    flatTradeBook.value = trades
     // console.log('Flattrade Order Book:', response.data.orderBook);
     // console.log('Flattrade Trade Book:', response.data.tradeBook);
   } catch (error) {
@@ -139,8 +148,10 @@ export const fetchShoonyaOrdersTradesBook = async () => {
       }
     })
 
-    shoonyaOrderBook.value = response.data.orderBook
-    shoonyaTradeBook.value = response.data.tradeBook
+    const orders = brokerBook(response.data?.orderBook, 'Order book')
+    const trades = brokerBook(response.data?.tradeBook, 'Trade book')
+    shoonyaOrderBook.value = orders
+    shoonyaTradeBook.value = trades
     // console.log('Shoonya Order Book:', response.data.orderBook);
     // console.log('Shoonya Trade Book:', response.data.tradeBook);
   } catch (error) {

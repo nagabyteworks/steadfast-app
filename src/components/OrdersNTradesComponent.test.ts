@@ -91,3 +91,24 @@ it('shows only open and pending orders in the pending-only view', () => {
   expect(mobileText).not.toContain('cancelled-order')
   expect(mobileText).not.toContain('Trade')
 })
+
+it('shows fill quantity and time, and completed orders whose trades are not yet available', () => {
+  const wrapper = mount(OrdersNTradesComponent, {
+    props: {
+      selectedBroker: { brokerName: 'Flattrade' },
+      combinedOrdersAndTrades: [
+        { norenordno: '1', order: null, trade: {
+          norenordno: '1', tsym: 'NIFTYCE', trantype: 'B', flqty: '25', flprc: '100',
+          fltm: '01-12-2026 09:20:30', stat: 'Ok'
+        } },
+        { norenordno: '2', order: { norenordno: '2', status: 'COMPLETE' }, trade: null }
+      ]
+    }
+  })
+  for (const selector of ['.table-responsive', '.d-md-none']) {
+    const text = wrapper.find(selector).text()
+    expect(text).toContain('25')
+    expect(text).toContain('9:20:30 AM')
+    expect(text).toContain('COMPLETE')
+  }
+})

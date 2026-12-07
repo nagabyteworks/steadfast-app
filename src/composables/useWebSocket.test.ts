@@ -11,7 +11,7 @@ import {
   reconnectAttempts,
   reconnectTimeout, sensexPrice, latestCallLTP, lastMarketDataAt,
   positionSecurityIds, flatTradePositionBook, positionLTPs, positionLTPUpdatedAt,
-  riskRules, showToast, toastMessage
+  riskRules, showToast, toastMessage, optionLTPQuotes, positionLTPQuotes, selectedCallStrike, selectedExchange
 } from '@/stores/globalStore'
 import { brokerLots } from '@/composables/useLotPositions'
 import { brokerStatus } from '@/composables/useBrokerFunctions'
@@ -179,6 +179,20 @@ describe('broker WebSocket lifecycle', () => {
     expect(lastMarketDataAt.value).toBe(1000)
   })
 
+  it('records an option tick with its contract identity and clears it on disconnect', () => {
+    selectedExchange.value = 'NSE'
+    selectedCallStrike.value = { tradingSymbol: 'NIFTYCE', securityId: '1' }
+    defaultCallSecurityId.value = '1'
+    optionLTPQuotes.value = {}
+    handleWebSocketMessage({ data: JSON.stringify({ e: 'NSE', tk: '1', lp: '105' }) })
+    expect(optionLTPQuotes.value.CALL).toEqual({
+      symbol: 'NIFTYCE', securityId: '1', exchange: 'NSE', price: 105,
+      broker: selectedBroker.value?.brokerName, account: selectedBroker.value?.clientId ?? ''
+    })
+    disconnectWebSocket()
+    expect(optionLTPQuotes.value).toEqual({})
+  })
+
   it('applies runtime websocket SL and target progress to symbol and lot stores', () => {
     riskRules.value = { NIFTYCE: { tsym: 'NIFTYCE', rev: 3, slPrice: 90, targetPrice: 120, mode: 'target_trail' } }
     brokerLots.value = [{ lotId: 'L1', symbol: 'NIFTYCE', stopLoss: 90, target: 120 }]
@@ -217,6 +231,7 @@ describe('broker WebSocket lifecycle', () => {
     positionLTPUpdatedAt.value = {}
     handleWebSocketMessage({ data: JSON.stringify({ e: 'BFO', tk: 12, lp: '100', quoteAt: 0 }) })
     expect(positionLTPs.value).toEqual({ SENSEXCE: 100 })
+    expect(positionLTPQuotes.value.SENSEXCE).toMatchObject({ exchange: 'BFO', price: 100 })
     expect(positionLTPUpdatedAt.value.SENSEXCE).toBe(0)
   })
 })

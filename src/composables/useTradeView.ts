@@ -194,55 +194,28 @@ export const maxLots = computed(() => {
   return instrument ? instrument.maxLots : 10
 })
 export const combinedOrdersAndTrades = computed(() => {
-  const combined: Record<string, {
+  const combined: Array<{
     norenordno: string;
     order: BrokerOrder | null;
     trade: BrokerOrder | null;
-  }> = {}
-
-  if (selectedBroker.value?.brokerName === 'Flattrade') {
-    // Process Flattrade orders and trades
-    if (Array.isArray(flatOrderBook.value)) {
-      flatOrderBook.value.forEach((order) => {
-        const norenordno = String(order.norenordno)
-        combined[norenordno] = { norenordno, order, trade: null }
-      })
-    }
-
-    if (Array.isArray(flatTradeBook.value)) {
-      flatTradeBook.value.forEach((trade) => {
-        const norenordno = String(trade.norenordno)
-        if (combined[norenordno]) {
-          combined[norenordno].trade = trade
-        } else {
-          combined[norenordno] = { norenordno, order: null, trade }
-        }
-      })
-    }
-  } else if (selectedBroker.value?.brokerName === 'Shoonya') {
-    // Process Shoonya orders and trades
-    if (Array.isArray(shoonyaOrderBook.value)) {
-      shoonyaOrderBook.value.forEach((order) => {
-        const norenordno = String(order.norenordno)
-        combined[norenordno] = { norenordno, order, trade: null }
-      })
-    }
-
-    if (Array.isArray(shoonyaTradeBook.value)) {
-      shoonyaTradeBook.value.forEach((trade) => {
-        const norenordno = String(trade.norenordno)
-        if (combined[norenordno]) {
-          combined[norenordno].trade = trade
-        } else {
-          combined[norenordno] = { norenordno, order: null, trade }
-        }
-      })
+  }> = []
+  const broker = selectedBroker.value?.brokerName
+  const orders = broker === 'Flattrade' ? flatOrderBook.value : broker === 'Shoonya' ? shoonyaOrderBook.value : []
+  const trades = broker === 'Flattrade' ? flatTradeBook.value : broker === 'Shoonya' ? shoonyaTradeBook.value : []
+  if (Array.isArray(orders)) {
+    for (const order of orders) combined.push({ norenordno: String(order.norenordno), order, trade: null })
+  }
+  if (Array.isArray(trades)) {
+    for (const trade of trades) {
+      const norenordno = String(trade.norenordno)
+      const item = combined.find(item => item.norenordno === norenordno && item.order && !item.trade)
+      if (item) item.trade = trade
+      else combined.push({ norenordno, order: null, trade })
     }
   }
-
-  return Object.values(combined).sort((a, b) => {
-    const aTime = a.order?.norentm || a.trade?.norentm
-    const bTime = b.order?.norentm || b.trade?.norentm
+  return combined.sort((a, b) => {
+    const aTime = a.order?.norentm || a.trade?.fltm || a.trade?.norentm
+    const bTime = b.order?.norentm || b.trade?.fltm || b.trade?.norentm
     return new Date(String(bTime)).getTime() - new Date(String(aTime)).getTime()
   })
 })

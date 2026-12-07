@@ -13,6 +13,9 @@ import {
   lastMarketDataAt,
   brokerStreamHealth,
   selectedMasterSymbol,
+  selectedExchange,
+  selectedCallStrike,
+  selectedPutStrike,
   defaultCallSecurityId,
   defaultPutSecurityId,
   currentSubscriptions,
@@ -25,12 +28,14 @@ import {
   bankexPrice,
   latestCallLTP,
   latestPutLTP,
+  optionLTPQuotes,
   callPercentChange,
   masterPercentChange,
   putPercentChange,
   positionPercentChanges,
   positionSecurityIds,
   positionLTPs,
+  positionLTPQuotes,
   positionLTPUpdatedAt,
   masterOpenPrice,
   masterHighPrice,
@@ -78,6 +83,8 @@ export const safeWebSocketSend = (data) => {
 }
 
 const resetSubscriptions = () => {
+  optionLTPQuotes.value = {}
+  positionLTPQuotes.value = {}
   currentSubscriptions.value = {
     masterSymbol: null,
     masterSymbolExchangeCode: null,
@@ -368,11 +375,25 @@ export const updateOptionPrices = (quoteData) => {
   const sameExchange = !quoteData.e || quoteData.e === getExchangeSegment()
   if (sameExchange && String(quoteData.tk) === String(defaultCallSecurityId.value)) {
     latestCallLTP.value = newPrice
+    if (selectedCallStrike.value?.tradingSymbol && typeof selectedExchange.value === 'string') {
+      optionLTPQuotes.value = { ...optionLTPQuotes.value, CALL: {
+        securityId: String(quoteData.tk), exchange: selectedExchange.value,
+        symbol: selectedCallStrike.value.tradingSymbol, price: newPrice,
+        broker: selectedBroker.value?.brokerName ?? '', account: selectedBroker.value?.clientId ?? ''
+      } }
+    }
     if (percentChange !== undefined) callPercentChange.value = percentChange
     // console.log('Updated Call LTP:', newPrice)
     updateOHLCIfNotEmpty('call', quoteData)
   } else if (sameExchange && String(quoteData.tk) === String(defaultPutSecurityId.value)) {
     latestPutLTP.value = newPrice
+    if (selectedPutStrike.value?.tradingSymbol && typeof selectedExchange.value === 'string') {
+      optionLTPQuotes.value = { ...optionLTPQuotes.value, PUT: {
+        securityId: String(quoteData.tk), exchange: selectedExchange.value,
+        symbol: selectedPutStrike.value.tradingSymbol, price: newPrice,
+        broker: selectedBroker.value?.brokerName ?? '', account: selectedBroker.value?.clientId ?? ''
+      } }
+    }
     if (percentChange !== undefined) putPercentChange.value = percentChange
     // console.log('Updated Put LTP:', newPrice)
     updateOHLCIfNotEmpty('put', quoteData)
@@ -393,6 +414,14 @@ export const updatePositionLTPs = (quoteData) => {
       positionLTPs.value = {
         ...positionLTPs.value,
         [positionTsym]: newPrice
+      }
+      const position = [...flatTradePositionBook.value, ...shoonyaPositionBook.value]
+        .find(item => item.tsym === positionTsym && (!quoteData.e || item.exch === quoteData.e))
+      if (position?.exch) {
+        positionLTPQuotes.value = { ...positionLTPQuotes.value, [positionTsym]: {
+          exchange: position.exch, price: newPrice,
+          broker: selectedBroker.value?.brokerName ?? '', account: selectedBroker.value?.clientId ?? ''
+        } }
       }
       positionLTPUpdatedAt.value = {
         ...positionLTPUpdatedAt.value,

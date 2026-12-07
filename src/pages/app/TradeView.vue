@@ -281,8 +281,7 @@
                     data-bs-target="#PlaceLimitOrderWithResetOrderTypeWindow">Place Limit Order</a>
                 </li>
                 <li>
-                  <a class="dropdown-item" @click="stopOrder.open('BUY', 'CALL')" data-bs-toggle="modal"
-                    data-bs-target="#PlaceStopLossOrderWindow">Place Stop Loss Order</a>
+                  <a class="dropdown-item" @click="showStrikeStopOrder('BUY', 'CALL')">Place Stop Loss Order</a>
                 </li>
               </ul>
             </div>
@@ -306,8 +305,7 @@
                     data-bs-target="#PlaceLimitOrderWithResetOrderTypeWindow">Place Limit Order</a>
                 </li>
                 <li>
-                  <a class="dropdown-item" @click="stopOrder.open('SELL', 'CALL')" data-bs-toggle="modal"
-                    data-bs-target="#PlaceStopLossOrderWindow">Place Stop Loss Order</a>
+                  <a class="dropdown-item" @click="showStrikeStopOrder('SELL', 'CALL')">Place Stop Loss Order</a>
                 </li>
               </ul>
             </div>
@@ -364,8 +362,7 @@
                     data-bs-target="#PlaceLimitOrderWithResetOrderTypeWindow">Place Limit Order</a>
                 </li>
                 <li>
-                  <a class="dropdown-item" @click="stopOrder.open('BUY', 'PUT')" data-bs-toggle="modal"
-                    data-bs-target="#PlaceStopLossOrderWindow">Place Stop Loss Order</a>
+                  <a class="dropdown-item" @click="showStrikeStopOrder('BUY', 'PUT')">Place Stop Loss Order</a>
                 </li>
               </ul>
             </div>
@@ -389,8 +386,7 @@
                     data-bs-target="#PlaceLimitOrderWithResetOrderTypeWindow">Place Limit Order</a>
                 </li>
                 <li>
-                  <a class="dropdown-item" @click="stopOrder.open('SELL', 'PUT')" data-bs-toggle="modal"
-                    data-bs-target="#PlaceStopLossOrderWindow">Place Stop Loss Order</a>
+                  <a class="dropdown-item" @click="showStrikeStopOrder('SELL', 'PUT')">Place Stop Loss Order</a>
                 </li>
               </ul>
             </div>
@@ -488,7 +484,7 @@
             <!-- Trades Content -->
             <div v-show="activeTab === 'trades' || activeTab === 'pending'">
               <OrdersNTradesComponent
-                v-if="activeFetchFunction === 'fetchFlattradeOrdersTradesBook' || activeFetchFunction === 'fetchShoonyaOrdersTradesBook'"
+                v-if="selectedBroker"
                 :combinedOrdersAndTrades="combinedOrdersAndTrades" :selectedBroker="selectedBroker"
                 :pending-only="activeTab === 'pending'" />
 
@@ -598,7 +594,7 @@
               <div>
                 <label for="StopLossTriggerPrice" class="form-label small mb-0">SL Trigger Price</label>
                 <input type="number" id="StopLossTriggerPrice" class="form-control form-control-sm" v-model="stopOrder.triggerPrice"
-                  min="0.05" step="0.05" :disabled="stopOrder.busy" />
+                  min="0.05" step="0.05" :disabled="stopOrder.busy" @input="stopOrder.markTriggerEdited()" />
               </div>
               <div>
                 <label for="StopLossLimitPrice" class="form-label small mb-0">SL Limit Price</label>
@@ -622,7 +618,7 @@
               <div class="stop-ltp text-end">
                 <span class="form-label small mb-0 d-block">Live LTP</span>
                 <strong v-if="stopOrder.ltp != null">{{ formatPrice(stopOrder.ltp) }}</strong>
-                <strong v-else>-</strong>
+                <strong v-else>Unavailable</strong>
               </div>
             </div>
             <div v-if="stopOrder.error || stopOrder.priceError || stopOrder.lotsError" class="text-danger small mt-2" role="alert">
@@ -799,6 +795,11 @@ const optionOrderValue = (ltp: string | number) => {
 }
 const showPositionStopOrder = (position, quantity?: number, groupId?: string) => {
   stopOrder.openPosition(position, quantity, groupId)
+  const element = document.getElementById('PlaceStopLossOrderWindow')
+  if (element) Modal.getOrCreateInstance(element).show()
+}
+const showStrikeStopOrder = (side: string, option: string) => {
+  stopOrder.open(side, option)
   const element = document.getElementById('PlaceStopLossOrderWindow')
   if (element) Modal.getOrCreateInstance(element).show()
 }

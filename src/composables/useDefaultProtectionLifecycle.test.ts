@@ -90,3 +90,10 @@ it('rejects invalid mandatory protection distances before sending an order', asy
   expect(showToast.value).toBe(true)
   expect(toastMessage.value).toMatch(/target trailing step must be greater than zero/i)
 })
+
+it('rejects a target-trailing step smaller than one paise before submitting', async () => {
+  targetTrailValue.value = 0.001
+  await submit()
+  expect(axios.post).not.toHaveBeenCalled()
+  expect(toastMessage.value).toMatch(/specified in paise/i)
+})

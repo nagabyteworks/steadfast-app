@@ -98,9 +98,15 @@ export const brokerStreamHealth = ref<BrokerStreamHealth>({
 })
 export const latestCallLTP = ref<string | number>('N/A')
 export const latestPutLTP = ref<string | number>('N/A')
+export const optionLTPQuotes = ref<Partial<Record<'CALL' | 'PUT', {
+  securityId: string; exchange: string; symbol: string; price: number; broker: string; account: string
+}>>>({})
 export const defaultCallSecurityId = ref<string | null>(null)
 export const defaultPutSecurityId = ref<string | null>(null)
 export const positionLTPs = ref<Record<string, string | number>>({})
+export const positionLTPQuotes = ref<Record<string, {
+  exchange: string; price: number; broker: string; account: string
+}>>({})
 export const positionLTPUpdatedAt = ref<Record<string, number>>({})
 // Percentage change versus the previous close, as reported by the broker feed
 export const masterPercentChange = ref(null)

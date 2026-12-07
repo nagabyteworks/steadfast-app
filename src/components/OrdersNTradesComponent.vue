@@ -15,8 +15,8 @@
             </thead>
             <tbody>
                 <template v-if="displayedItems.length">
-                    <template v-for="item in displayedItems" :key="item.norenordno">
-                        <tr v-if="item.order && item.order.status !== 'COMPLETE'">
+                    <template v-for="(item, index) in displayedItems" :key="`${item.norenordno}-${index}`">
+                        <tr v-if="item.order && (item.order.status !== 'COMPLETE' || !item.trade)">
                             <td>Order</td>
                             <td :class="transactionSideClass(item.order.trantype)">{{ formatTranType(item.order.trantype) }}</td>
                             <td>
@@ -42,9 +42,9 @@
                                 <br />
                                 {{ formatTradingSymbol(item.trade.tsym) }}
                             </td>
-                            <td>{{ item.trade.qty }}</td>
+                            <td>{{ item.trade.flqty ?? item.trade.qty }}</td>
                             <td>{{ item.trade.flprc }}</td>
-                            <td>{{ formatTime(item.trade.norentm) }}</td>
+                            <td>{{ formatTime(item.trade.fltm || item.trade.norentm) }}</td>
                             <td class="text-success">
                                 {{ item.trade.stat === 'Ok' ? 'EXECUTED' : item.trade.stat }}
                             </td>
@@ -64,8 +64,8 @@
     <!-- Mobile view -->
     <div class="d-md-none mt-3">
         <div v-if="displayedItems.length" class="list-group">
-            <div v-for="item in displayedItems" :key="item.norenordno" class="list-group-item bg-color">
-                <template v-if="item.order && item.order.status !== 'COMPLETE'">
+            <div v-for="(item, index) in displayedItems" :key="`${item.norenordno}-${index}`" class="list-group-item bg-color">
+                <template v-if="item.order && (item.order.status !== 'COMPLETE' || !item.trade)">
                     <h6 class="mb-2">Order</h6>
                     <div class="d-flex justify-content-between mb-2">
                         <span>Side:</span>
@@ -119,7 +119,7 @@
                     </div>
                     <div class="d-flex justify-content-between mb-2">
                         <span>Quantity:</span>
-                        <strong>{{ item.trade.qty }}</strong>
+                        <strong>{{ item.trade.flqty ?? item.trade.qty }}</strong>
                     </div>
                     <div class="d-flex justify-content-between mb-2">
                         <span>Price:</span>
@@ -127,7 +127,7 @@
                     </div>
                     <div class="d-flex justify-content-between mb-2">
                         <span>Time:</span>
-                        <strong>{{ formatTime(item.trade.norentm) }}</strong>
+                        <strong>{{ formatTime(item.trade.fltm || item.trade.norentm) }}</strong>
                     </div>
                     <div class="d-flex justify-content-between mb-2">
                         <span>Status:</span>

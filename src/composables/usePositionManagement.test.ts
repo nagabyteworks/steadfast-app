@@ -1,12 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import axios from 'axios'
-import { fetchFlattradePositions } from './usePositionManagement'
+import { fetchFlattradeOrdersTradesBook, fetchFlattradePositions } from './usePositionManagement'
 import {
   selectedBroker,
   flatTradePositionBook,
   flattradePositionsStale,
   flattradePositionsLastUpdatedAt,
-  positionSecurityIds
+  positionSecurityIds, flatOrderBook, flatTradeBook, showToast, toastMessage
 } from '@/stores/globalStore'
 
 vi.mock('@/config/profile', () => ({ usesServerManagedAccount: false, isProductionProfile: false }))
@@ -90,4 +90,23 @@ it('records successful position refreshes and replaces stale security IDs', asyn
   expect(flattradePositionsLastUpdatedAt.value).toBe(456)
   expect(flattradePositionsStale.value).toBe(false)
   expect(positionSecurityIds.value).toEqual({ NIFTYCE: 'new-token' })
+})
+
+it('reports broker book errors rather than replacing trades with an empty table', async () => {
+  selectedBroker.value = { brokerName: 'Flattrade', clientId: 'test-user' }
+  localStorage.setItem('FLATTRADE_API_TOKEN', 'test-token')
+  flatOrderBook.value = []
+  flatTradeBook.value = [{
+    norenordno: '1', trantype: 'B', tsym: 'NIFTYCE', exch: 'NFO', prd: 'M',
+    flid: 'F1', flqty: '75', flprc: '100', fltm: '01-12-2026 09:20:00'
+  }]
+  showToast.value = false
+  vi.spyOn(axios, 'get').mockResolvedValue({ data: {
+    orderBook: [], tradeBook: { stat: 'Not_Ok', emsg: 'Session expired' }
+  } })
+  vi.spyOn(console, 'error').mockImplementation(() => {})
+  await fetchFlattradeOrdersTradesBook()
+  expect(flatTradeBook.value).toHaveLength(1)
+  expect(showToast.value).toBe(true)
+  expect(toastMessage.value).toContain('Trade book is unavailable')
 })

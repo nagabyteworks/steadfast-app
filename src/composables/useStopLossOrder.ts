@@ -5,9 +5,10 @@ import { getExchangeSegment, getProductTypeValue, getTransactionType, selectedLo
 import { formatTradingSymbol } from './useFormatters'
 import type { BrokerPosition, SymbolStrike } from '@/types/domain'
 import {
-  selectedBroker, selectedCallStrike, selectedPutStrike, latestCallLTP, latestPutLTP,
-  selectedProductType, selectedMasterSymbol, quantities, allSymbolsData,
-  stoplossValue, toastMessage, showToast, positionLTPs
+  selectedBroker, selectedCallStrike, selectedPutStrike, optionLTPQuotes,
+  selectedProductType, selectedMasterSymbol, selectedExchange, quantities, allSymbolsData,
+  stoplossValue, toastMessage, showToast, positionLTPQuotes, defaultCallSecurityId, defaultPutSecurityId,
+  wsConnectionState
 } from '@/stores/globalStore'
 
 export const stopLossPrices = (ltp: number, points: number, entrySide: string) => {
@@ -31,18 +32,45 @@ export const useStopLossOrder = () => {
   const busy = ref(false)
   const error = ref('')
   const limitEditing = ref(false)
-  const ltp = ref<number | null>(null)
   const symbolLabel = computed(() => formatTradingSymbol(strike.value.tradingSymbol))
   const quantity = computed(() => Number(lots.value) * lotSize.value)
-  let position: BrokerPosition | null = null
+  const position = ref<BrokerPosition | null>(null)
+  const active = ref(false)
+  const triggerEdited = ref(false)
+  let initialPoints = 0
   let groupId: string | null = null
   let context: { broker: string; account: string; symbol: string; exchange: string; product: string } | null = null
   const captureContext = () => ({
     broker: selectedBroker.value?.brokerName,
     account: selectedBroker.value?.clientId,
-    symbol: position?.tsym ?? (optionType.value === 'CALL' ? selectedCallStrike.value : selectedPutStrike.value)?.tradingSymbol,
-    exchange: position ? position.exch : getExchangeSegment(),
-    product: position ? position.prd : getProductTypeValue(selectedProductType.value)
+    symbol: position.value?.tsym ?? (optionType.value === 'CALL' ? selectedCallStrike.value : selectedPutStrike.value)?.tradingSymbol,
+    exchange: position.value ? position.value.exch : getExchangeSegment(),
+    product: position.value ? position.value.prd : getProductTypeValue(selectedProductType.value)
+  })
+  const positivePrice = (value: unknown) => {
+    const price = Number(value)
+    return Number.isFinite(price) && price > 0 ? price : null
+  }
+  const ltp = computed(() => {
+    if (!active.value || !context || wsConnectionState.value !== 'connected' ||
+        selectedBroker.value?.brokerName !== context.broker ||
+        selectedBroker.value?.clientId !== context.account) return null
+    const symbol = strike.value.tradingSymbol
+    if (position.value && symbol) {
+      const quote = positionLTPQuotes.value[symbol]
+      if (quote && quote.exchange === context.exchange && quote.broker === context.broker &&
+          quote.account === context.account) return positivePrice(quote.price)
+    }
+    const selected = optionType.value === 'CALL' ? selectedCallStrike.value : selectedPutStrike.value
+    const subscribedId = optionType.value === 'CALL' ? defaultCallSecurityId.value : defaultPutSecurityId.value
+    if (selectedExchange.value !== context.exchange || !strike.value.securityId ||
+        selected?.tradingSymbol !== symbol || String(selected.securityId) !== String(strike.value.securityId) ||
+        String(subscribedId) !== String(strike.value.securityId)) return null
+    const quote = optionLTPQuotes.value[optionType.value === 'CALL' ? 'CALL' : 'PUT']
+    if (!quote || quote.symbol !== symbol || quote.exchange !== context.exchange ||
+        quote.broker !== context.broker || quote.account !== context.account ||
+        quote.securityId !== String(strike.value.securityId)) return null
+    return positivePrice(quote.price)
   })
   const priceError = computed(() => {
     const trigger = Number(triggerPrice.value)
@@ -60,25 +88,29 @@ export const useStopLossOrder = () => {
     Number.isSafeInteger(quantity.value) && quantity.value > 0 ? '' : 'Enter a positive whole number of contract lots.')
   const valid = computed(() => !busy.value && !error.value && !priceError.value && !lotsError.value)
   const notify = (message: string) => { toastMessage.value = message; showToast.value = true }
-  const prepare = (currentLtp: number) => {
+  const prepare = () => {
+    active.value = false
+    limitEditing.value = false
+    triggerEdited.value = false
     triggerPrice.value = ''
     limitPrice.value = ''
     error.value = ''
+    context = null
     try {
       context = captureContext()
       if (!strike.value.tradingSymbol || !Number.isSafeInteger(lotSize.value) || lotSize.value <= 0 ||
           !['NFO', 'BFO'].includes(context.exchange) || !['I', 'M'].includes(context.product)) {
         throw new Error('Contract symbol, lot size, exchange or product is unavailable. Refresh contract data.')
       }
-      try {
-        const prices = stopLossPrices(currentLtp, Number(stoplossValue.value), entrySide.value)
+      initialPoints = Number(stoplossValue.value)
+      active.value = true
+      const referencePrice = ltp.value ?? positivePrice(position.value?.lp)
+      if (!Number.isFinite(initialPoints) || initialPoints <= 0) {
+        notify('Default stop-loss points are unavailable. Enter the trigger price manually.')
+      } else if (referencePrice != null) {
+        const prices = stopLossPrices(referencePrice, initialPoints, entrySide.value)
         triggerPrice.value = prices.triggerPrice
         limitPrice.value = prices.limitPrice
-        ltp.value = Number.isFinite(currentLtp) && currentLtp > 0 ? currentLtp : null
-        limitEditing.value = false
-      } catch (cause) {
-        logRequestError('Stop-loss default prices unavailable', cause)
-        notify('Default stop-loss prices are unavailable. Enter the trigger and limit prices manually.')
       }
     } catch (cause) {
       logRequestError('Unable to prepare stop-loss order', cause)
@@ -88,37 +120,52 @@ export const useStopLossOrder = () => {
   }
   const open = (side: string, option: string) => {
     if (busy.value) return
-    position = null
+    position.value = null
     groupId = null
     entrySide.value = side
     optionType.value = option
     strike.value = { ...(option === 'CALL' ? selectedCallStrike.value : selectedPutStrike.value) }
     lotSize.value = Number(strike.value.lotSize ?? quantities.value[selectedMasterSymbol.value]?.lotSize)
     lots.value = selectedLots.value
-    prepare(Number(option === 'CALL' ? latestCallLTP.value : latestPutLTP.value))
+    prepare()
   }
   const openPosition = (current: BrokerPosition, openQuantity = Math.abs(Number(current.netqty ?? current.netQty)),
     selectedGroupId?: string) => {
     if (busy.value) return
-    position = { ...current }
+    position.value = { ...current }
     groupId = selectedGroupId ?? null
     entrySide.value = Number(current.netqty ?? current.netQty) > 0 ? 'BUY' : 'SELL'
     optionType.value = /PE$|P\d+$/.test(current.tsym) ? 'PUT' : 'CALL'
-    const contract = Object.values(allSymbolsData).flatMap(data => [...data.callStrikes, ...data.putStrikes])
+    const contract = Object.values(allSymbolsData).flatMap(data => [
+      ...(Array.isArray(data?.callStrikes) ? data.callStrikes : []),
+      ...(Array.isArray(data?.putStrikes) ? data.putStrikes : [])
+    ])
       .find(item => item.tradingSymbol === current.tsym)
-    strike.value = { ...contract, tradingSymbol: current.tsym }
-    lotSize.value = Number(current.ls ?? contract?.lotSize)
+    strike.value = { ...contract, tradingSymbol: current.tsym,
+      securityId: contract?.securityId ?? (current.token ? String(current.token) : undefined) }
+    lotSize.value = [current.ls, contract?.lotSize].map(Number)
+      .find(size => Number.isSafeInteger(size) && size > 0) ?? 0
     lots.value = openQuantity / lotSize.value
-    prepare(Number(positionLTPs.value[current.tsym] ?? current.lp))
+    prepare()
   }
+  watch(ltp, (price) => {
+    if (price == null || triggerEdited.value || triggerPrice.value !== '' ||
+        !Number.isFinite(initialPoints) || initialPoints <= 0) return
+    try {
+      triggerPrice.value = stopLossPrices(price, initialPoints, entrySide.value).triggerPrice
+    } catch (cause) {
+      logRequestError('Stop-loss default prices unavailable', cause)
+      error.value = cause instanceof Error ? cause.message : 'Unable to calculate stop-loss prices'
+      notify(error.value)
+    }
+  }, { flush: 'sync' })
   watch(triggerPrice, (trigger) => {
     if (!limitEditing.value) {
       const triggerValue = Number(trigger)
-      if (Number.isFinite(triggerValue) && triggerValue > 0) {
-        limitPrice.value = Number(Math.max(0.05, triggerValue - 1).toFixed(2))
-      }
+      limitPrice.value = Number.isFinite(triggerValue) && triggerValue > 0
+        ? Number(Math.max(0.05, triggerValue - 1).toFixed(2)) : ''
     }
-  })
+  }, { flush: 'sync' })
   watch(limitEditing, (editing) => {
     if (!editing) {
       const triggerValue = Number(triggerPrice.value)
@@ -126,7 +173,7 @@ export const useStopLossOrder = () => {
         limitPrice.value = Number(Math.max(0.05, triggerValue - 1).toFixed(2))
       }
     }
-  })
+  }, { flush: 'sync' })
   const submit = async () => {
     if (busy.value) return false
     if (!valid.value) {
@@ -151,5 +198,6 @@ export const useStopLossOrder = () => {
     }
   }
   return { triggerPrice, limitPrice, lots, quantity, entrySide, optionType, strike, symbolLabel,
-    busy, error, priceError, lotsError, valid, open, openPosition, submit, limitEditing, ltp }
+    busy, error, priceError, lotsError, valid, open, openPosition, submit, limitEditing, ltp,
+    markTriggerEdited: () => { triggerEdited.value = true } }
 }

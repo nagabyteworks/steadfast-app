@@ -135,7 +135,8 @@ export const formatDate = (dateString) => {
 export const formatTime = (timeString) => {
   if (!timeString) return ''
 
-  const [time] = timeString.split(' ')
+  const time = timeString.split(' ').find((part) => /^\d{1,2}:\d{2}:\d{2}$/.test(part))
+  if (!time) return timeString
   const [hours, minutes, seconds] = time.split(':')
 
   let formattedHours = parseInt(hours, 10)
