@@ -215,6 +215,19 @@ it('attaches only compatible genuine ledger IDs to history-derived groups', () =
   })
 })
 
+it('shows persisted low-premium virtual defaults on a history-derived entry group', () => {
+  selectedBroker.value = { brokerName: 'Flattrade', clientId: 'USER' }
+  flatTradePositionBook.value = [{ ...position, lp: 2.10 }]
+  flatTradeBook.value = [fill('ENTRY-1', 'B', 2, 2.15, '30-09-2026 09:20:00')]
+  brokerLots.value = ['L1', 'L2'].map(id => lot(id, {
+    account: 'USER', exchange: 'NFO', productType: 'M', entryAveragePrice: 2.15,
+    virtualStopLoss: 0.05, virtualTarget: 12.15, virtualTargetTrailStep: 10
+  }))
+  expect(groupedLotPositionsBySymbol.value[position.tsym][0]).toMatchObject({
+    serverOwned: true, virtualStopLoss: 0.05, virtualTarget: 12.15, virtualTargetTrailStep: 10
+  })
+})
+
 it('keeps same-symbol product allocations separate without overwriting a parent group', () => {
   selectedBroker.value = { brokerName: 'Flattrade' }
   const short = { ...position, prd: 'I', netqty: '-75' }

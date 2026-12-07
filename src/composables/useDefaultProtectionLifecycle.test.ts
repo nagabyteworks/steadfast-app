@@ -12,8 +12,8 @@ vi.mock('@/composables/usePositionManagement', () => ({
 }))
 
 import { placeOrder } from './useOrderManagement'
-import { flatTradePositionBook, latestCallLTP, lotsPerSymbol, positionLTPs, selectedBroker,
-  selectedCallStrike, selectedExchange, selectedMasterSymbol, selectedOrderType,
+import { flatTradePositionBook, latestCallLTP, latestPutLTP, lotsPerSymbol, positionLTPs, selectedBroker,
+  selectedCallStrike, selectedPutStrike, selectedExchange, selectedMasterSymbol, selectedOrderType,
   selectedProductType, selectedQuantity, showToast, stoplossValue, targetTrailValue,
   targetValue, toastMessage } from '@/stores/globalStore'
 import { updateOrdersAndPositions } from '@/composables/usePositionManagement'
@@ -27,6 +27,7 @@ beforeEach(() => {
   selectedMasterSymbol.value = 'NIFTY'
   selectedExchange.value = 'NFO'
   selectedCallStrike.value = { tradingSymbol: symbol, securityId: '123', lotSize: 75 }
+  selectedPutStrike.value = { tradingSymbol: 'NIFTYPE', securityId: '124', lotSize: 75 }
   selectedOrderType.value = 'MKT'
   selectedProductType.value = 'M'
   selectedQuantity.value = 75
@@ -35,6 +36,7 @@ beforeEach(() => {
   targetValue.value = 20
   targetTrailValue.value = 5
   latestCallLTP.value = '120'
+  latestPutLTP.value = '120'
   flatTradePositionBook.value = []
   positionLTPs.value = {}
   showToast.value = false
@@ -46,8 +48,8 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-const submit = async () => {
-  const pending = placeOrder('BUY', 'CALL')
+const submit = async (side = 'BUY', option = 'CALL') => {
+  const pending = placeOrder(side, option)
   await vi.advanceTimersByTimeAsync(1000)
   await pending
 }
@@ -68,6 +70,16 @@ it('always submits server-side SL-LMT and target trailing protection with editab
     monitor: 'server'
   })
   expect(updateOrdersAndPositions).toHaveBeenCalledOnce()
+})
+
+it.each([
+  ['BUY', 'CALL'], ['SELL', 'CALL'], ['BUY', 'PUT'], ['SELL', 'PUT']
+])('attaches default virtual protection to a new %s %s entry', async (side, option) => {
+  await submit(side, option)
+  const header = vi.mocked(axios.post).mock.calls[0][2]?.headers?.['X-Steadfast-Target-Trail']
+  expect(JSON.parse(header)).toMatchObject({
+    stopPoints: 10, targetPoints: 20, targetTrailing: true, trailPoints: 5
+  })
 })
 
 it('does not attach entry protection to a reducing ticket', async () => {
