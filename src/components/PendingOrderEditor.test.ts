@@ -42,6 +42,20 @@ it('provides debounced trigger controls for a manual stop without changing virtu
   wrapper.unmount()
 })
 
+it('offers one-click SL synchronization instead of trigger editing in the position cell', async () => {
+  const wrapper = mount(PendingOrderEditor, {
+    props: { order, brokerName: 'Flattrade', compact: true, syncTrigger: 95 }
+  })
+  expect(wrapper.text()).toContain('90.00')
+  expect(wrapper.find('[aria-label="Edit SL-LMT trigger"]').exists()).toBe(false)
+  await wrapper.get('[aria-label="Update SL-LMT from SL"]').trigger('click')
+  expect(mocks.modifyPendingOrder).toHaveBeenCalledWith(order, { trigger: 95 })
+  expect(wrapper.find('[aria-label="Cancel SL-LMT"]').exists()).toBe(true)
+  await wrapper.setProps({ order: { ...order, status: 'MODIFY_PENDING' } })
+  expect(wrapper.get('[aria-label="Cancel SL-LMT"]').attributes('disabled')).toBeDefined()
+  wrapper.unmount()
+})
+
 it('edits limit, trigger and total quantity, preserving a manually entered limit', async () => {
   const wrapper = mount(PendingOrderEditor, { props: { order, brokerName: 'Flattrade' } })
   await wrapper.get('[aria-label="Edit pending order manual"]').trigger('click')

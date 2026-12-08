@@ -1,12 +1,15 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { nextTick } from 'vue'
 import VirtualStopLevel from './VirtualStopLevel.vue'
 import { stoplossValue, targetValue, targetTrailValue } from '@/stores/globalStore'
 import { protectionBusy } from '@/stores/brokerProtection'
 
 const mocks = vi.hoisted(() => ({ saveVirtualStop: vi.fn(), saveVirtualTarget: vi.fn(), saveVirtualTrailing: vi.fn() }))
-vi.mock('@/composables/useLotPositions', () => mocks)
+vi.mock('@/composables/useLotPositions', async importOriginal => ({
+  ...await importOriginal<typeof import('@/composables/useLotPositions')>(), ...mocks
+}))
 
 const lot = { symbol: 'NIFTYCE', lotId: 'L1', side: 'BUY' as const,
   entryAveragePrice: 100, virtualStopLoss: null as number | null }
@@ -35,7 +38,7 @@ it('shows an inactive LTP-based SL and activates it only on adjustment', async (
   expect(mocks.saveVirtualStop).toHaveBeenCalledWith(lot, 111)
 })
 
-it('enables target trailing using the displayed target and removes it without clearing the target', async () => {
+it('toggles target trailing off and on with T while keeping the target', async () => {
   const wrapper = mount(VirtualStopLevel, { props: { lot, ltp: 120, level: 'target' } })
   expect(wrapper.text()).not.toContain('Not active')
   await wrapper.get('[aria-label="Enable target trailing"]').trigger('click')
@@ -43,9 +46,33 @@ it('enables target trailing using the displayed target and removes it without cl
   const active = { ...lot, virtualTarget: 140, virtualTargetTrailStep: 10 }
   await wrapper.setProps({ lot: active })
   expect(wrapper.get('.risk-number').classes()).toContain('trailing')
-  expect(wrapper.get('[aria-label="Enable target trailing"]').attributes('aria-pressed')).toBe('true')
-  await wrapper.get('[aria-label="Disable target trailing"]').trigger('click')
+  const toggle = wrapper.get('[aria-label="Disable target trailing"]')
+  expect(toggle.text()).toBe('T')
+  expect(toggle.attributes('aria-pressed')).toBe('true')
+  targetTrailValue.value = 0
+  await toggle.trigger('click')
   expect(mocks.saveVirtualTrailing).toHaveBeenLastCalledWith(active, null)
+  const paused = { ...active, virtualTargetTrailStep: null }
+  await wrapper.setProps({ lot: paused })
+  expect(wrapper.get('input').element.value).toBe('140.00')
+  targetTrailValue.value = 5
+  await nextTick()
+  await wrapper.get('[aria-label="Enable target trailing"]').trigger('click')
+  expect(mocks.saveVirtualTrailing).toHaveBeenLastCalledWith(paused, 5, 140)
+  expect(mocks.saveVirtualTarget).not.toHaveBeenCalled()
+})
+
+it.each([10, null])('deletes the target with trailing step %s without a delayed edit restoring it', async step => {
+  const current = { ...lot, virtualTarget: 140, virtualTargetTrailStep: step }
+  const wrapper = mount(VirtualStopLevel, { props: { lot: current, level: 'target' } })
+  await wrapper.get('[aria-label="Edit virtual target"]').setValue(145)
+  await wrapper.get('[aria-label="Delete virtual target"]').trigger('click')
+  await vi.advanceTimersByTimeAsync(300)
+  expect(mocks.saveVirtualTarget.mock.calls).toEqual([[current, null]])
+  expect(mocks.saveVirtualTrailing).not.toHaveBeenCalled()
+  await wrapper.setProps({ lot: { ...current, virtualTarget: null, virtualTargetTrailStep: null } })
+  expect(wrapper.find('[aria-label="Delete virtual target"]').exists()).toBe(false)
+  wrapper.unmount()
 })
 
 it('debounces virtual SL adjustments and removes it without a delayed resurrection', async () => {

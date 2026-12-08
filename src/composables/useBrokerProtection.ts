@@ -1,5 +1,5 @@
 import { createDefaultRiskRule, editBrokerTriggers, patchRiskRule, setBrokerStop, setLotWise } from '@/api/riskRules'
-import { updateLotProtection } from '@/api/lots'
+import { updateLotProtection, placeLotBrokerStop, cancelLotBrokerStop } from '@/api/lots'
 import { usesServerManagedAccount } from '@/config/profile'
 import {
   riskRules, riskSyncAvailable, selectedBroker, showToast, stoplossValue, targetTrailValue,
@@ -51,6 +51,16 @@ export const changeLotWise = (symbol: string) => change(symbol, async () => {
 export const changeBrokerStop = (symbol: string) => change(symbol, async () => {
   await setBrokerStop(symbol, true, Number(stoplossValue.value))
 })
+
+export const placeGroupBrokerStop = (symbol: string, lotId: string, trigger: number) =>
+  change(symbol, async () => {
+    await placeLotBrokerStop(lotId, positive(trigger, 'SL price'))
+  })
+
+export const cancelGroupBrokerStop = (symbol: string, lotId: string) =>
+  change(symbol, async () => {
+    await cancelLotBrokerStop(lotId)
+  })
 
 const positive = (value: unknown, name: string) => {
   const points = Number(value)

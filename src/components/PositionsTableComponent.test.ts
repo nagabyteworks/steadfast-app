@@ -9,6 +9,8 @@ import { brokerStops, protectionBusy } from '@/stores/brokerProtection'
 
 const protectionMocks = vi.hoisted(() => ({
   changeBrokerLevel: vi.fn(),
+  placeGroupBrokerStop: vi.fn(),
+  cancelGroupBrokerStop: vi.fn(),
   openBrokerLots: vi.fn(() => [])
 }))
 
@@ -45,6 +47,8 @@ afterEach(() => {
   protectionBusy.value = new Set()
   protectionMocks.changeBrokerLevel.mockClear()
   protectionMocks.openBrokerLots.mockClear()
+  protectionMocks.placeGroupBrokerStop.mockClear()
+  protectionMocks.cancelGroupBrokerStop.mockClear()
 })
 
 const setupGroupedPosition = () => {
@@ -88,7 +92,8 @@ it('keeps virtual levels independent when broker confirmation is unresolved', ()
   expect(groupRow.get('[aria-label="Edit virtual SL"]').attributes('value')).toBe('90.00')
   expect(groupRow.get('[aria-label="Edit virtual target"]').attributes('value')).toBe('120.00')
   expect(groupRow.text()).toContain('Check broker')
-  expect(groupRow.get('[aria-label="Increase trigger by Rs 1"]').attributes('disabled')).toBeDefined()
+  expect(groupRow.get('[aria-label="Update SL-LMT from SL"]').attributes('disabled')).toBeDefined()
+  expect(groupRow.get('[aria-label="Cancel SL-LMT"]').attributes('disabled')).toBeDefined()
   expect(groupRow.find('button[aria-label="Place SL-LMT for group ENTRY-1"]').exists()).toBe(false)
   expect(groupRow.find('[aria-label="Increase virtual SL by Rs 1"]').exists()).toBe(true)
   expect(groupRow.find('[aria-label="Increase virtual target by Rs 1"]').exists()).toBe(true)
@@ -168,7 +173,7 @@ it('keeps mobile group stop and selected-lot exit actions separate', async () =>
   const wrapper = mountTable()
   const row = wrapper.get('.lot-mobile-row')
   await row.get('[aria-label="Place SL-LMT for group ENTRY-1"]').trigger('click')
-  expect(wrapper.emitted('place-stop-order')?.[0]).toEqual([expect.objectContaining({ tsym: 'NIFTYCE' }), 150, 'ENTRY-1'])
+  expect(protectionMocks.placeGroupBrokerStop).toHaveBeenLastCalledWith('NIFTYCE', 'L1', 85)
   await row.get('.exit-lots-input').setValue('1')
   await row.get('button.btn-outline-danger').trigger('click')
   expect(wrapper.emitted('exit-lot')?.[0]).toEqual([expect.objectContaining({ groupId: 'ENTRY-1' }), 1, 75])
@@ -256,14 +261,18 @@ it('shows the remaining two of five lots after a chronological partial close', (
   expect(wrapper.find('.lot-position-row').classes()).toContain('closed-position')
 })
 
-it('offers parent and group SL-LMT actions when no open order exists', async () => {
+it('offers only group SL-LMT placement using the displayed SL without a dialog', async () => {
   setupGroupedPosition()
   brokerStops.value = []
   const wrapper = mountTable()
-  await wrapper.find('tbody button[aria-label="Place parent SL-LMT for NIFTYCE"]').trigger('click')
-  expect(wrapper.emitted('place-stop-order')?.[0]).toEqual([expect.objectContaining({ tsym: 'NIFTYCE' })])
+  expect(wrapper.find('[aria-label="Place parent SL-LMT for NIFTYCE"]').exists()).toBe(false)
   await wrapper.find('tbody button[aria-label="Place SL-LMT for group ENTRY-1"]').trigger('click')
-  expect(wrapper.emitted('place-stop-order')?.[1]).toEqual([expect.objectContaining({ tsym: 'NIFTYCE' }), 150, 'ENTRY-1'])
+  expect(protectionMocks.placeGroupBrokerStop).toHaveBeenLastCalledWith('NIFTYCE', 'L1', 85)
+  expect(wrapper.emitted('place-stop-order')).toBeUndefined()
+  brokerLots.value = brokerLots.value.map(lot => ({ ...lot, virtualStopLoss: 94 }))
+  await wrapper.vm.$nextTick()
+  await wrapper.get('.lot-mobile-row button[aria-label="Place SL-LMT for group ENTRY-1"]').trigger('click')
+  expect(protectionMocks.placeGroupBrokerStop).toHaveBeenLastCalledWith('NIFTYCE', 'L1', 94)
   flatTradePositionBook.value = [{ ...position, netqty: '0' }]
   const closed = mount(PositionsTableComponent, {
     props: { selectedBroker: { brokerName: 'Flattrade' }, positions: [{ ...position, netqty: '0' }] }
@@ -273,23 +282,40 @@ it('offers parent and group SL-LMT actions when no open order exists', async () 
   expect(closed.find('.list-group-item').classes()).toContain('closed-position')
 })
 
-it('adjusts the confirmed group SL-LMT trigger using the desktop and mobile controls', async () => {
-  vi.useFakeTimers()
+it('blocks broker actions while the displayed SL still has an unsaved draft', async () => {
   setupGroupedPosition()
+  const protectedTable = mountTable()
+  await protectedTable.get('.lot-position-row [aria-label="Edit virtual SL"]').setValue(97)
+  expect(protectedTable.get('.lot-position-row [aria-label="Update SL-LMT from SL"]').attributes('disabled')).toBeDefined()
+  protectedTable.unmount()
+
+  brokerStops.value = []
+  const unprotectedTable = mountTable()
+  await unprotectedTable.get('.lot-position-row [aria-label="Edit virtual SL"]').setValue(98)
+  expect(unprotectedTable.get('.lot-position-row [aria-label="Place SL-LMT for group ENTRY-1"]').attributes('disabled')).toBeDefined()
+  expect(protectionMocks.placeGroupBrokerStop).not.toHaveBeenCalled()
+  unprotectedTable.unmount()
+})
+
+it('copies SL to the confirmed broker stop and cancels it on desktop and mobile', async () => {
+  setupGroupedPosition()
+  brokerLots.value = brokerLots.value.map(lot => ({ ...lot, virtualStopLoss: 95 }))
   const wrapper = mountTable()
   const groupRow = wrapper.find('.lot-position-row')
 
   expect(groupRow.find('[aria-label="Decrease virtual SL by Rs 1"]').exists()).toBe(true)
   expect(groupRow.find('[aria-label="Increase virtual SL by Rs 1"]').exists()).toBe(true)
   expect(groupRow.find('button[aria-label="Place SL-LMT for group ENTRY-1"]').exists()).toBe(false)
-  expect(groupRow.get('[aria-label="Edit trigger"]').attributes('value')).toBe('90')
-  await groupRow.get('[aria-label="Increase trigger by Rs 1"]').trigger('click')
-  await vi.advanceTimersByTimeAsync(300)
-  expect(protectionMocks.changeBrokerLevel).toHaveBeenLastCalledWith('NIFTYCE', 'L1', 'trigger', 91, 'ENTRY-1')
+  expect(groupRow.findAll('td')[5].text()).toContain('90.00')
+  expect(groupRow.find('[aria-label="Edit trigger"]').exists()).toBe(false)
+  await groupRow.get('[aria-label="Update SL-LMT from SL"]').trigger('click')
+  expect(protectionMocks.changeBrokerLevel).toHaveBeenLastCalledWith('NIFTYCE', 'L1', 'trigger', 95, 'ENTRY-1')
+  await groupRow.get('[aria-label="Cancel SL-LMT"]').trigger('click')
+  expect(protectionMocks.cancelGroupBrokerStop).toHaveBeenLastCalledWith('NIFTYCE', 'L1')
   const mobileGroup = wrapper.get('.lot-mobile-row')
-  await mobileGroup.get('[aria-label="Decrease trigger by Rs 1"]').trigger('click')
-  await vi.advanceTimersByTimeAsync(300)
-  expect(protectionMocks.changeBrokerLevel).toHaveBeenLastCalledWith('NIFTYCE', 'L1', 'trigger', 89, 'ENTRY-1')
+  await mobileGroup.get('[aria-label="Update SL-LMT from SL"]').trigger('click')
+  expect(protectionMocks.changeBrokerLevel).toHaveBeenLastCalledWith('NIFTYCE', 'L1', 'trigger', 95, 'ENTRY-1')
+  await mobileGroup.get('[aria-label="Cancel SL-LMT"]').trigger('click')
+  expect(protectionMocks.cancelGroupBrokerStop).toHaveBeenLastCalledWith('NIFTYCE', 'L1')
   wrapper.unmount()
-  vi.useRealTimers()
 })

@@ -51,13 +51,7 @@
                         </td>
                         <td :class="{ 'text-success': Number(position.netqty) > 0, 'text-danger': Number(position.netqty) < 0 }">
                             {{ Number(position.netqty) > 0 ? 'BUY' : Number(position.netqty) < 0 ? 'SELL' : '-' }} </td>
-                        <td>
-                            <button v-if="hasOpenQuantity(position)" type="button"
-                                class="btn btn-outline-success btn-xs"
-                                :aria-label="'Place parent SL-LMT for ' + position.tsym"
-                                @click="$emit('place-stop-order', position)">+</button>
-                            <span v-else>-</span>
-                        </td>
+                        <td>-</td>
                         <td>-</td>
                         <td class="text-nowrap"
                             :class="{ 'text-success': parseFloat(String(positionLTPs[position.tsym])) > parseFloat(String(position.totbuyavgprc)), 'text-danger': parseFloat(String(positionLTPs[position.tsym])) < parseFloat(String(position.totbuyavgprc)) }">
@@ -102,16 +96,21 @@
                         <td>
                             <BrokerStopLevel v-if="managed && lot.serverOwned && groupStopVisible(lot, position)"
                                 :symbol="position.tsym" :lot-id="lot.lotId" :group-id="lot.groupId"
-                                :member-lot-ids="lot.groupLotIds" field="trigger" />
+                                :readonly="slDrafts.has(lot.groupId)"
+                                :member-lot-ids="lot.groupLotIds" field="trigger" :sync-trigger="slPrice(lot, position)" />
                             <PendingOrderEditor v-else-if="pendingGroupStop(lot, position)" compact
                                 :order="pendingGroupStop(lot, position)" :broker-name="brokerAccount?.brokerName || ''"
+                                :readonly="slDrafts.has(lot.groupId)"
+                                :sync-trigger="slPrice(lot, position)"
                                 :lot-id="lot.serverOwned ? lot.groupLotIds?.[0] || lot.lotId : undefined" />
                             <button v-else-if="lot.remainingQuantity > 0" type="button" class="btn btn-outline-success btn-xs"
                                 :aria-label="'Place SL-LMT for group ' + lot.groupId"
-                                @click="$emit('place-stop-order', position, lot.remainingQuantity, lot.groupId)">+</button>
+                                :disabled="stopBusy(lot, position)"
+                                @click="placeStop(lot, position)">+</button>
                         </td>
                         <td>
                             <VirtualStopLevel v-if="managed && lot.serverOwned && lot.remainingQuantity > 0"
+                                @editing-change="setSLDraft(lot.groupId, $event)"
                                 :lot="lot" :ltp="positionLTPs[position.tsym] ?? position.lp" />
                             <span v-else-if="lot.remainingQuantity > 0">{{ formatPrice(lot.stopLoss) }}</span>
                             <span v-else>-</span>
@@ -184,10 +183,6 @@
                 <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
                     <div class="d-flex align-items-center flex-wrap gap-2">
                         <small>Qty: {{ position.netqty }}</small>
-                        <button v-if="hasOpenQuantity(position)" type="button"
-                            class="btn btn-outline-success btn-xs text-nowrap"
-                            :aria-label="'Place parent SL-LMT for ' + position.tsym"
-                            @click="$emit('place-stop-order', position)">SL-LMT +</button>
                         <button v-if="position.netqty != 0" type="button" class="btn btn-outline-secondary btn-xs text-nowrap"
                             :aria-label="expandedSymbols.has(position.tsym) ? 'Hide lot groups' : 'Show lot groups'"
                             :aria-expanded="expandedSymbols.has(position.tsym)" @click="toggleGroups(position.tsym)">
@@ -228,6 +223,7 @@
                             <span class="mobile-level-label">SL:</span>
                             <span>
                                 <VirtualStopLevel v-if="managed && lot.serverOwned && lot.remainingQuantity > 0"
+                                    @editing-change="setSLDraft(lot.groupId, $event)"
                                     :lot="lot" :ltp="positionLTPs[position.tsym] ?? position.lp" />
                                 <span v-else-if="lot.remainingQuantity > 0">{{ formatPrice(lot.stopLoss) }}</span>
                                 <span v-else>-</span>
@@ -243,13 +239,17 @@
                         <div class="d-flex align-items-center gap-2 mt-2">
                             <BrokerStopLevel v-if="managed && lot.serverOwned && groupStopVisible(lot, position)"
                                 :symbol="position.tsym" :lot-id="lot.lotId" :group-id="lot.groupId"
-                                :member-lot-ids="lot.groupLotIds" field="trigger" />
+                                :readonly="slDrafts.has(lot.groupId)"
+                                :member-lot-ids="lot.groupLotIds" field="trigger" :sync-trigger="slPrice(lot, position)" />
                             <PendingOrderEditor v-else-if="pendingGroupStop(lot, position)" compact
                                 :order="pendingGroupStop(lot, position)" :broker-name="brokerAccount?.brokerName || ''"
+                                :readonly="slDrafts.has(lot.groupId)"
+                                :sync-trigger="slPrice(lot, position)"
                                 :lot-id="lot.serverOwned ? lot.groupLotIds?.[0] || lot.lotId : undefined" />
                             <button v-else-if="lot.remainingQuantity > 0" type="button" class="btn btn-outline-success btn-xs text-nowrap"
                                 :aria-label="'Place SL-LMT for group ' + lot.groupId"
-                                @click="$emit('place-stop-order', position, lot.remainingQuantity, lot.groupId)">SL-LMT +</button>
+                                :disabled="stopBusy(lot, position)"
+                                @click="placeStop(lot, position)">SL-LMT +</button>
                             <input v-if="isLotExitable(lot) && groupLotCount(lot, position) > 1"
                                 type="number" min="1" :max="groupLotCount(lot, position)"
                                 :value="groupLotsToExit(lot, position)"
@@ -294,7 +294,7 @@ const props = defineProps<{
     positions: BrokerPosition[];
 }>();
 
-defineEmits([
+const emit = defineEmits([
     'update:selectedPositionsSet',
     'set-stoploss',
     'remove-stoploss',
@@ -327,8 +327,25 @@ import PendingOrderEditor from './PendingOrderEditor.vue'
 import VirtualStopLevel from './VirtualStopLevel.vue'
 import { usesServerManagedAccount } from '@/config/profile'
 const managed = computed(() => usesServerManagedAccount && props.selectedBroker.brokerName === 'Flattrade')
-import { groupedLotPositionsBySymbol, exitableLotCount, isLotExitable } from '@/composables/useLotPositions'
-import { stopForGroup, stopsFor } from '@/stores/brokerProtection'
+import { displayedVirtualStop, groupedLotPositionsBySymbol, exitableLotCount, isLotExitable } from '@/composables/useLotPositions'
+import { protectionBusy, stopForGroup, stopsFor } from '@/stores/brokerProtection'
+import { placeGroupBrokerStop } from '@/composables/useBrokerProtection'
+
+const slDrafts = reactive(new Set<string>())
+const setSLDraft = (groupId: string, editing: boolean) => {
+    if (editing) slDrafts.add(groupId)
+    else slDrafts.delete(groupId)
+}
+const slPrice = (lot, position) => managed.value && lot.serverOwned
+    ? displayedVirtualStop(lot, positionLTPs.value[position.tsym] ?? position.lp) : lot.stopLoss ?? null
+const stopBusy = (lot, position) => protectionBusy.value.has(position.tsym) ||
+    slDrafts.has(lot.groupId) || lot.virtualTrailPendingStop != null || !isLotExitable(lot) || slPrice(lot, position) == null
+const placeStop = (lot, position) => {
+    if (stopBusy(lot, position)) return
+    const trigger = slPrice(lot, position)
+    if (managed.value && lot.serverOwned) void placeGroupBrokerStop(position.tsym, lot.lotId, trigger)
+    else emit('place-stop-order', position, lot.remainingQuantity, lot.groupId, trigger)
+}
 
 const expandedSymbols = reactive(new Set(props.positions
     .filter(position => Number(position.netqty ?? position.netQty) !== 0)
@@ -362,10 +379,6 @@ onUnmounted(() => {
 const toggleGroups = (symbol: string) => {
     if (expandedSymbols.has(symbol)) expandedSymbols.delete(symbol)
     else expandedSymbols.add(symbol)
-}
-const hasOpenQuantity = (position: BrokerPosition) => {
-    const quantity = Number(position.netqty ?? position.netQty)
-    return Number.isFinite(quantity) && quantity !== 0
 }
 
 

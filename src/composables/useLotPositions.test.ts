@@ -73,6 +73,20 @@ it('saves target trailing for the group and keeps its acknowledged state', async
   expect(brokerLots.value[0].virtualTargetTrailStep).toBe(10)
 })
 
+it('removes the group target and trailing from the acknowledgement without changing another leg', async () => {
+  const member = lot('L1', { virtualTarget: 120, virtualTargetTrailStep: 10 })
+  const other = lot('L2', { entryOrderId: 'ENTRY-2', virtualTarget: 130, virtualTargetTrailStep: 5 })
+  brokerLots.value = [member, other]
+  vi.mocked(updateVirtualTarget).mockResolvedValue({
+    lots: [{ ...member, virtualTarget: null, virtualTargetTrailStep: null }]
+  })
+  await saveVirtualTarget(member, null)
+  expect(updateVirtualTarget).toHaveBeenCalledWith('L1', null)
+  expect(brokerLots.value[0]).toMatchObject({ virtualTarget: null, virtualTargetTrailStep: null })
+  expect(brokerLots.value[1]).toEqual(other)
+  expect(toastMessage.value).toContain('Group target removed')
+})
+
 it('sends the explicitly associated manual order ID with a virtual SL update', async () => {
   const member = lot('L1', { groupId: 'ENTRY-1' })
   selectedBroker.value = { brokerName: 'Flattrade', clientId: 'test' }

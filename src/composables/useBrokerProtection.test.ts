@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 import axios from 'axios'
-import { changeBrokerLevel, changeBrokerStop, changeLotTrailing, changeLotWise, changePositionTrailing } from './useBrokerProtection'
+import { cancelGroupBrokerStop, placeGroupBrokerStop, changeBrokerLevel, changeBrokerStop, changeLotTrailing, changeLotWise, changePositionTrailing } from './useBrokerProtection'
 import { brokerLots } from './useLotPositions'
 import { brokerStops, brokerStopsDisabledSymbols, lotWiseSymbols, protectionBusy } from '@/stores/brokerProtection'
 import {
@@ -44,6 +44,19 @@ it('keeps broker SL-LMT enabled and edits triggers through its own endpoint', as
   await changeBrokerLevel(symbol, null, 'trigger', 105)
   expect(patch).toHaveBeenLastCalledWith(expect.stringMatching(/\/broker-stop\/NIFTY%2FCE$/), { trigger: 105 })
   expect(brokerStops.value).toEqual([])
+})
+
+it('places and cancels group SL-LMT through confirmed server ownership endpoints', async () => {
+  const post = vi.spyOn(axios, 'post').mockResolvedValue({ data: {} })
+  const remove = vi.spyOn(axios, 'delete').mockResolvedValue({ data: {} })
+  await placeGroupBrokerStop(symbol, lot.lotId, 110)
+  expect(post).toHaveBeenCalledWith(expect.stringMatching(/\/lots\/entry%2FA\/broker-stop$/), { trigger: 110 })
+  await cancelGroupBrokerStop(symbol, lot.lotId)
+  expect(remove).toHaveBeenCalledWith(expect.stringMatching(/\/lots\/entry%2FA\/broker-stop$/))
+  riskSyncAvailable.value = false
+  await placeGroupBrokerStop(symbol, lot.lotId, 110)
+  expect(post).toHaveBeenCalledOnce()
+  expect(protectionBusy.value.has(symbol)).toBe(false)
 })
 
 it('blocks protection edits until the server snapshot is available and for other brokers', async () => {

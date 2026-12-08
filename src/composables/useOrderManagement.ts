@@ -588,9 +588,8 @@ export const cancelOrder = async (order) => {
   console.log(`Attempting to cancel order ${orderId} with status ${orderStatus}`)
   // console.log(`Broker: ${selectedBroker.value?.brokerName}`);
 
-  if (orderStatus !== 'OPEN') {
-    console.log(`Order ${orderId} is not in a cancellable state and cannot be canceled.`)
-    return
+  if (!['OPEN', 'TRIGGER_PENDING', 'PARTIAL', 'PARTIALLY_FILLED', 'PARTIALLY FILLED'].includes(String(orderStatus).toUpperCase())) {
+    throw new Error(`Order ${orderId} is not in a cancellable state. Refresh broker status.`)
   }
 
   try {

@@ -16,10 +16,11 @@
       :disabled="busy" @click="removeStop">
       <font-awesome-icon icon="trash" />
     </button>
-    <button v-if="level === 'target'" class="trail-toggle" aria-label="Enable target trailing" :aria-pressed="trailing"
-      :disabled="busy || trailing || shownValue == null || !validStep" @click="enableTrailing">T</button>
-    <button v-if="level === 'target' && trailing" class="delete-stop" aria-label="Disable target trailing"
-      :disabled="busy" @click="saveVirtualTrailing(lot, null)">
+    <button v-if="level === 'target'" class="trail-toggle"
+      :aria-label="trailing ? 'Disable target trailing' : 'Enable target trailing'" :aria-pressed="trailing"
+      :disabled="busy || (!trailing && (shownValue == null || !validStep))" @click="toggleTrailing">T</button>
+    <button v-if="level === 'target' && value != null" class="delete-stop" aria-label="Delete virtual target"
+      :disabled="busy" @click="removeTarget">
       <font-awesome-icon icon="trash" />
     </button>
     <small v-if="lot.virtualTrailPendingStop != null" class="text-warning"
@@ -28,13 +29,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onUnmounted, ref } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import { debounce } from 'lodash'
 import { FontAwesomeIcon } from '@/font-awesome'
 import { formatPrice } from '@/composables/useFormatters'
-import { saveVirtualStop, saveVirtualTarget, saveVirtualTrailing } from '@/composables/useLotPositions'
+import { displayedVirtualStop, saveVirtualStop, saveVirtualTarget, saveVirtualTrailing } from '@/composables/useLotPositions'
 import { protectionBusy } from '@/stores/brokerProtection'
-import { stoplossValue, targetValue, targetTrailValue } from '@/stores/globalStore'
+import { targetValue, targetTrailValue } from '@/stores/globalStore'
 import { usePressRepeat } from '@/composables/usePressRepeat'
 
 const props = withDefaults(defineProps<{ lot: {
@@ -43,24 +44,29 @@ const props = withDefaults(defineProps<{ lot: {
   virtualTargetTrailStep?: number | null;
   virtualTrailPendingStop?: number | null;
 }; ltp?: number | string | null; level?: 'stop' | 'target' }>(), { level: 'stop', ltp: null })
+const emit = defineEmits<{ 'editing-change': [editing: boolean] }>()
 const label = computed(() => props.level === 'stop' ? 'SL' : 'target')
 const value = computed(() => props.level === 'stop' ? props.lot.virtualStopLoss ?? null : props.lot.virtualTarget ?? null)
 const busy = computed(() => protectionBusy.value.has(props.lot.symbol) || props.lot.virtualTrailPendingStop != null)
 const trailing = computed(() => props.level === 'target' && props.lot.virtualTargetTrailStep != null)
 const validStep = computed(() => Number.isFinite(Number(targetTrailValue.value)) && Number(targetTrailValue.value) >= 0.01)
 const suggested = computed(() => {
+  if (props.level === 'stop') return displayedVirtualStop(props.lot, props.ltp)
   const ltp = Number(props.ltp)
-  const points = Number(props.level === 'stop' ? stoplossValue.value : targetValue.value)
+  const points = Number(targetValue.value)
   if (!Number.isFinite(ltp) || ltp <= 0 || !Number.isFinite(points) || points <= 0) return null
   const direction = props.lot.side === 'BUY' ? 1 : -1
-  const price = Number((ltp + direction * points * (props.level === 'stop' ? -1 : 1)).toFixed(2))
-  return props.level === 'stop' ? Math.max(0.05, price) : price > 0 ? price : null
+  const price = Number((ltp + direction * points).toFixed(2))
+  return price > 0 ? price : null
 })
 const draft = ref<number | null>(null)
+watch(draft, value => {
+  if (props.level === 'stop') emit('editing-change', value != null)
+}, { flush: 'sync' })
 const shownValue = computed(() => draft.value ??
   (props.level === 'stop' ? props.lot.virtualTrailPendingStop : null) ?? value.value ?? suggested.value)
 const pressRepeat = usePressRepeat()
-onUnmounted(() => { pressRepeat.stop(); scheduleEdit.cancel() })
+onUnmounted(() => { pressRepeat.stop(); scheduleEdit.cancel(); emit('editing-change', false) })
 const description = computed(() => props.lot.virtualTrailPendingStop != null
   ? 'SL update awaits broker confirmation; verify the broker SL-LMT'
   : value.value == null
@@ -68,8 +74,10 @@ const description = computed(() => props.lot.virtualTrailPendingStop != null
   : props.level === 'stop' ? 'SL edits also update the linked broker trigger after a 300ms pause; broker edits do not change this SL'
     : trailing.value ? 'Target trailing advances virtual SL and the linked broker stop after confirmation'
     : 'Virtual target exits the group; pending broker stops may remain active')
-const enableTrailing = () => {
-  if (shownValue.value != null && validStep.value) void saveVirtualTrailing(props.lot, Number(targetTrailValue.value), shownValue.value)
+const toggleTrailing = () => {
+  if (busy.value) return
+  if (trailing.value) void saveVirtualTrailing(props.lot, null)
+  else if (shownValue.value != null && validStep.value) void saveVirtualTrailing(props.lot, Number(targetTrailValue.value), shownValue.value)
 }
 const adjust = (delta: number) => {
   if (busy.value || shownValue.value == null) return
@@ -100,6 +108,11 @@ const removeStop = () => {
   scheduleEdit.cancel()
   draft.value = null
   void saveVirtualStop(props.lot, null)
+}
+const removeTarget = () => {
+  scheduleEdit.cancel()
+  draft.value = null
+  void saveVirtualTarget(props.lot, null)
 }
 const startPress = (delta: number) => pressRepeat.start(() => adjust(delta))
 const stopPress = () => pressRepeat.stop()

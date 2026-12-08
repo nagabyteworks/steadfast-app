@@ -793,10 +793,13 @@ const optionOrderValue = (ltp: string | number) => {
   const value = price * selectedQuantity.value
   return Number.isFinite(value) && price > 0 ? formatPrice(value) : '-'
 }
-const showPositionStopOrder = (position, quantity?: number, groupId?: string) => {
+const showPositionStopOrder = async (position, quantity?: number, groupId?: string, trigger?: number) => {
+  if (stopOrder.busy) return
   stopOrder.openPosition(position, quantity, groupId)
-  const element = document.getElementById('PlaceStopLossOrderWindow')
-  if (element) Modal.getOrCreateInstance(element).show()
+  stopOrder.triggerPrice = trigger ?? ''
+  stopOrder.limitEditing = true
+  stopOrder.limitPrice = trigger == null ? '' : Number((trigger + (stopOrder.entrySide === 'BUY' ? -1 : 1)).toFixed(2))
+  await stopOrder.submit()
 }
 const showStrikeStopOrder = (side: string, option: string) => {
   stopOrder.open(side, option)

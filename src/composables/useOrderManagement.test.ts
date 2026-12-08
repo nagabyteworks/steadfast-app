@@ -196,13 +196,13 @@ it('exits one contract lot rather than an entire multi-lot group', async () => {
   expect(post.mock.calls[0][1]).toContain('qty=75')
 })
 
-it('treats a broker cancellation rejection as a failure even with HTTP 200', async () => {
+it('treats a trigger-pending stop cancellation rejection as a failure even with HTTP 200', async () => {
   selectedBroker.value = { brokerName: 'Flattrade', clientId: 'test-user' }
   vi.spyOn(axios, 'post').mockResolvedValue({ data: { stat: 'Not_Ok' } })
   vi.spyOn(console, 'error').mockImplementation(() => {})
   vi.spyOn(console, 'log').mockImplementation(() => {})
 
-  await expect(cancelOrder({ norenordno: 'test-order', status: 'OPEN' })).rejects.toThrow(
+  await expect(cancelOrder({ norenordno: 'test-order', status: 'TRIGGER_PENDING' })).rejects.toThrow(
     'Broker did not acknowledge the cancellation'
   )
   expect(toastMessage.value).toBe('Failed to cancel order')

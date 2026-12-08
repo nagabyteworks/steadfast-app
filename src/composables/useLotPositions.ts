@@ -9,6 +9,7 @@ import {
   quantities,
   toastMessage,
   showToast,
+  stoplossValue,
   currentTime
 } from '@/stores/globalStore'
 import { fetchLots, syncLots, updateLotProtection, updateVirtualStop, updateVirtualTarget, updateVirtualTrailing, exitLots, exitLot } from '@/api/lots'
@@ -19,6 +20,15 @@ import { placeOrderForPosition } from './useOrderManagement'
 import { associatedManualStop } from './usePendingOrderEdits'
 
 export const brokerLots = ref([])
+export const displayedVirtualStop = (lot: { side: string; virtualStopLoss?: number | null;
+  virtualTrailPendingStop?: number | null }, ltp: number | string | null | undefined) => {
+  if (lot.virtualTrailPendingStop != null) return lot.virtualTrailPendingStop
+  if (lot.virtualStopLoss != null) return lot.virtualStopLoss
+  const price = Number(ltp)
+  const points = Number(stoplossValue.value)
+  if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(points) || points <= 0) return null
+  return Math.max(0.05, Number((price + (['BUY', 'long'].includes(lot.side) ? -1 : 1) * points).toFixed(2)))
+}
 let latestRead = 0
 let virtualWrites = 0
 let virtualRefreshPending = false
@@ -363,6 +373,9 @@ const saveVirtualLevel = async (lot, value: number | null, level: 'stop' | 'targ
     }
     if (level === 'target' && value != null) {
       notify('Virtual target saved. Monitoring requires the broker stream; manage pending broker stops to prevent a reversal.')
+    }
+    if (level === 'target' && value == null) {
+      notify('Group target removed and target trailing disabled. Existing SL protection is unchanged.')
     }
     if (level === 'trailing') {
       notify(value == null

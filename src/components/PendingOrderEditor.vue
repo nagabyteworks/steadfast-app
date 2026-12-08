@@ -1,11 +1,23 @@
 <template>
   <div v-if="supported && compact" class="risk-level" title="Adjusts this broker trigger, not the virtual SL">
+    <template v-if="syncTrigger !== undefined">
+      <span>{{ formatPrice(order.trgprc) }}</span>
+      <button class="risk-action text-success" aria-label="Update SL-LMT from SL"
+        :disabled="triggerDisabled || syncTrigger == null" @click="syncFromSL">
+        <font-awesome-icon icon="sync" />
+      </button>
+      <button class="risk-action text-danger" aria-label="Cancel SL-LMT" :disabled="disabled" @click="cancelStop">
+        <font-awesome-icon icon="trash" />
+      </button>
+    </template>
+    <template v-else>
     <button class="risk-adjust text-danger" aria-label="Decrease SL-LMT trigger by Rs 1" :disabled="triggerDisabled"
       @click="adjust(-1)">−</button>
     <input class="risk-input" type="number" min="0.01" step="0.05" aria-label="Edit SL-LMT trigger"
       :value="draftTrigger ?? order.trgprc" :disabled="triggerDisabled" @input="editTrigger" />
     <button class="risk-adjust text-success" aria-label="Increase SL-LMT trigger by Rs 1" :disabled="triggerDisabled"
       @click="adjust(1)">+</button>
+    </template>
     <small v-if="pending || !editable" class="text-warning">Check broker</small>
   </div>
   <div v-else-if="supported">
@@ -44,15 +56,20 @@ import { protectionBusy, stopsFor } from '@/stores/brokerProtection'
 import { pendingOrderEditable, modifyPendingOrder, linkManualGroupStop, pendingOrderChanges } from '@/composables/usePendingOrderEdits'
 import { formatPrice } from '@/composables/useFormatters'
 import { brokerLots } from '@/composables/useLotPositions'
+import { FontAwesomeIcon } from '@/font-awesome'
+import { cancelOrder } from '@/composables/useOrderManagement'
+import { updateOrdersAndPositions } from '@/composables/usePositionManagement'
+import { logRequestError } from '@/api/requestError'
+import { showToast, toastMessage } from '@/stores/globalStore'
 
-const props = defineProps<{ order: BrokerOrder; brokerName: string; compact?: boolean; lotId?: string }>()
+const props = defineProps<{ order: BrokerOrder; brokerName: string; compact?: boolean; lotId?: string; syncTrigger?: number | null; readonly?: boolean }>()
 const supported = computed(() => usesServerManagedAccount && props.brokerName === 'Flattrade')
 const editable = computed(() => pendingOrderEditable(props.order))
 const pending = computed(() => !!pendingOrderChanges.value[String(props.order.norenordno)])
 const owned = computed(() => stopsFor(String(props.order.tsym)).find(row => row.orderId === props.order.norenordno))
 const virtualPending = computed(() => owned.value && brokerLots.value.some(lot =>
   lot.lotId === owned.value.lotId && lot.virtualTrailPendingStop != null))
-const disabled = computed(() => !editable.value || pending.value || protectionBusy.value.has(String(props.order.tsym)) ||
+const disabled = computed(() => props.readonly || !editable.value || pending.value || protectionBusy.value.has(String(props.order.tsym)) ||
   !!virtualPending.value || !!owned.value && owned.value.state !== 'armed')
 const triggerDisabled = computed(() => disabled.value || props.order.status !== 'TRIGGER_PENDING')
 const editing = ref(false)
@@ -63,6 +80,26 @@ const quantity = ref(0)
 const manualPrice = ref(false)
 const draftTrigger = ref<number | null>(null)
 const draftOrder = ref<BrokerOrder | null>(null)
+const syncFromSL = async () => {
+  if (!triggerDisabled.value && props.syncTrigger != null) {
+    await modifyPendingOrder(props.order, { trigger: props.syncTrigger })
+  }
+}
+const cancelStop = async () => {
+  if (disabled.value) return
+  const symbol = String(props.order.tsym)
+  protectionBusy.value.add(symbol)
+  try {
+    await cancelOrder(props.order)
+    await updateOrdersAndPositions()
+  } catch (error) {
+    logRequestError('Unable to cancel or refresh group SL-LMT', error)
+    toastMessage.value = 'Cancellation was not confirmed. Check broker status before retrying.'
+    showToast.value = true
+  } finally {
+    protectionBusy.value.delete(symbol)
+  }
+}
 const openEditor = () => {
   editingOrder.value = { ...props.order }
   price.value = Number(props.order.prc)
@@ -115,6 +152,7 @@ onUnmounted(() => schedule.cancel())
 .risk-level { display: inline-flex; align-items: center; gap: .3rem; white-space: nowrap; }
 .risk-input { width: 5.25rem; height: 1.35rem; background: transparent; color: inherit; text-align: center; border: 1px solid var(--bs-secondary-color); border-radius: .2rem; }
 .risk-adjust { padding: 0; width: 1.1rem; height: 1.1rem; line-height: .9rem; border: 1px solid currentColor; border-radius: 50%; background: transparent; }
+.risk-action { padding: 0 .15rem; border: 0; background: transparent; }
 .order-editor { display: flex; flex-direction: column; gap: .4rem; margin-top: .4rem; }
 .order-editor label { display: flex; flex-direction: column; }
 .order-editor input { max-width: 10rem; }

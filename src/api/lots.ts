@@ -18,6 +18,10 @@ export const updateVirtualTrailing = async (lotId: string, value: number | null,
   (await axios.patch(`${endpoint}/${encodeURIComponent(lotId)}/virtual-trailing`, { value, target, ...(orderId && { orderId }) })).data
 export const linkLotBrokerStop = async (lotId: string, orderId: string) =>
   (await axios.patch(`${endpoint}/${encodeURIComponent(lotId)}/broker-stop`, { orderId })).data
+export const placeLotBrokerStop = async (lotId: string, trigger: number) =>
+  (await axios.post(`${endpoint}/${encodeURIComponent(lotId)}/broker-stop`, { trigger })).data
+export const cancelLotBrokerStop = async (lotId: string) =>
+  (await axios.delete(`${endpoint}/${encodeURIComponent(lotId)}/broker-stop`)).data
 export const exitLot = async (lotId, ltp, lots?: number) =>
   (await axios.post(`${endpoint}/${encodeURIComponent(lotId)}/exit`, {
     ...(ltp ? { ltp } : {}), ...(lots == null ? {} : { lots })
